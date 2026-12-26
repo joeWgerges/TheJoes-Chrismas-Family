@@ -49,7 +49,20 @@ try {
     const context = await browser.newContext(devices[index === 2 ? 'iPhone SE' : 'iPhone 13']);
     const page = await context.newPage();
     capture(page, name);
-    await page.addInitScript(() => { window.spoken = []; speechSynthesis.speak = (line) => window.spoken.push(line.text); });
+    await page.addInitScript(() => {
+      window.spoken = [];
+      speechSynthesis.speak = (line) => window.spoken.push(line.text);
+      const Socket = window.WebSocket;
+      window.WebSocket = class extends Socket {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', (event) => {
+            const message = JSON.parse(event.data);
+            if (message.t === 'view') window.testView = message.view;
+          });
+        }
+      };
+    });
     await page.goto(BASE);
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Join the party' }).click();
@@ -79,9 +92,11 @@ try {
     const faults = await tv.evaluate(() => {
       const controls = document.querySelector('.controls')?.getBoundingClientRect();
       const faults = [];
-      for (const node of document.querySelectorAll('.whispers-tv h1, .whispers-tv h2, .whispers-tv .patch, .whispers-tv button, .controls button')) {
+      for (const node of document.querySelectorAll('.whispers-tv h1, .whispers-tv h2, .whispers-tv .patch, .whispers-tv li, .whispers-tv button, .controls button')) {
         const bounds = node.getBoundingClientRect();
         if (bounds.bottom > innerHeight + 1 || bounds.right > innerWidth + 1 || bounds.top < -1 || bounds.left < -1) faults.push(node.textContent.slice(0, 60));
+        const panel = node.closest('.patch');
+        if (panel && node.tagName === 'LI' && bounds.bottom > panel.getBoundingClientRect().bottom + 1) faults.push('Score spills from panel ' + node.textContent.slice(0, 40));
         if (controls && !node.closest('.controls') && bounds.bottom > controls.top + 1) faults.push('Controls overlap ' + node.textContent.slice(0, 40));
       }
       return faults;
@@ -171,6 +186,7 @@ try {
   await tv.waitForFunction(() => window.spoken.length > 0);
   await screenshot(tv, 'reveal-start');
   const firstStory = scene().story.id;
+  const favoriteOwner = scene().story.owner;
   // At least one drawing is revealed gradually before the faster option is used.
   await control('next');
   await tv.waitForTimeout(750);
@@ -191,24 +207,62 @@ try {
     await until(() => scene().storyComplete, 'complete story ' + index);
   }
   assert.notEqual(scene().story.id, firstStory);
+  const revealedStories = scene().memories;
   await control('vote');
   await until(() => scene().phase === 'vote', 'family vote');
   await screenshot(tv, 'voting-progress');
-  for (const { page } of phones) {
-    for (const tab of await page.locator('.whisper-vote-tabs button').all()) {
-      await tab.click();
-      const options = page.locator('.whisper-vote-list button');
-      if (await options.count()) await options.first().click();
-      else await page.getByRole('button', { name: 'Skip this award', exact: true }).click();
+  const voteOrder = [...phones].sort((a, b) => {
+    const aId = view.players.find((p) => p.name === a.name).id;
+    const bId = view.players.find((p) => p.name === b.name).id;
+    return Number(bId === favoriteOwner) - Number(aId === favoriteOwner);
+  });
+  for (const [index, { page, name }] of voteOrder.entries()) {
+    await page.locator('.whisper-vote-list').waitFor();
+    const ballot = await page.evaluate(() => window.testView);
+    assert.equal(ballot.scene.entries.length, 4, 'Each voter sees the four other stories');
+    const ownStory = revealedStories.find((memory) => memory.owner === ballot.me.id);
+    assert.ok(!ballot.scene.entries.some((entry) => entry.id === ownStory.id), 'Your own story is excluded');
+    assert.equal(await page.locator('main').getByRole('button', { name: /Submit my votes|Submit vote|Finish voting/ }).count(), 0, 'Voting has no separate submit step');
+    if (ballot.me.id === favoriteOwner) {
+      await page.getByRole('button', { name: 'Skip vote', exact: true }).click();
+      await page.getByText('Vote skipped', { exact: true }).waitFor();
+    } else {
+      const favorite = ballot.scene.entries.find((entry) => entry.id === firstStory);
+      assert.ok(favorite, `${name} can choose the favorite story`);
+      await page.getByRole('button', { name: `Vote for story ${favorite.number}`, exact: true }).click();
+      if (index < voteOrder.length - 1) await page.getByText('Vote saved', { exact: true }).waitFor();
     }
-    await page.locator('main').getByRole('button', { name: 'Submit my votes', exact: true }).click();
+    if (index < voteOrder.length - 1) {
+      await until(() => scene().voted === index + 1, 'one-tap vote recorded');
+      const locked = await page.evaluate(() => window.testView.scene);
+      assert.equal(locked.ballotDone, true);
+      assert.equal(locked.myVote, ballot.me.id === favoriteOwner ? null : firstStory);
+      assert.equal(await page.locator('.whisper-vote-list button:enabled').count(), 0, 'A saved vote cannot be changed');
+    }
   }
-  await until(() => scene().phase === 'results', 'family awards');
+  await until(() => scene().phase === 'results', 'automatic favorite-story ranking');
   await tv.locator('.whispers-results').waitFor();
-  await screenshot(tv, 'awards');
-  await checkTVLayout('Family awards');
-  assert.ok(view.players.every((p) => p.score >= 200), 'Every completed drawing and guess earns points');
-  assert.equal(scene().awards.length, 5);
+  await screenshot(tv, 'ranking');
+  await checkTVLayout('Family ranking');
+  const ranking = scene().ranking;
+  assert.equal(scene().voteCount, 4);
+  assert.deepEqual(scene().topStories, [firstStory]);
+  assert.equal(ranking.length, 5);
+  assert.deepEqual(ranking.map((r) => r.rank), [1, 2, 2, 2, 2], 'Equal totals share a rank');
+  assert.equal(ranking[0].id, favoriteOwner);
+  assert.equal(ranking[0].base, 200);
+  assert.equal(ranking[0].votes, 4);
+  assert.equal(ranking[0].bonus, 200);
+  assert.equal(ranking[0].points, 400);
+  assert.ok(ranking.slice(1).every((r) => r.base === 200 && r.bonus === 0 && r.votes === 0 && r.points === 200));
+  for (const { page, name } of phones) {
+    await page.locator('.whisper-my-rank').waitFor();
+    const id = view.players.find(player => player.name === name).id;
+    assert.equal(await page.locator('.whisper-my-rank').innerText(), id === favoriteOwner ? '1st place' : 'Tied for 2nd');
+    assert.match(await page.locator('.whisper-my-points').innerText(), id === favoriteOwner ? /400/ : /200/);
+  }
+  await screenshot(phones[2].page, 'ranking-small-phone');
+
   await control('again');
   await until(() => scene().phase === 'author', 'replay starts fresh');
   await control('end');
@@ -269,6 +323,17 @@ try {
   const download = tv.waitForEvent('download');
   await tv.getByRole('button', { name: 'Save this story' }).click();
   await verifyPNG(await download, '-short');
+  for (let index = 1; index < trio.length; index++) {
+    await control('next');
+    await until(() => scene().storyIndex === index, 'short story ' + index);
+    await control('fast');
+    await until(() => scene().storyComplete, 'complete short story ' + index);
+  }
+  await control('skipVote');
+  await until(() => scene().phase === 'results', 'direct scores without voting');
+  assert.equal(scene().voteCount, 0);
+  assert.ok(scene().ranking.every(row => row.rank === 1 && row.base === 100 && row.bonus === 0 && row.points === 100));
+  await screenshot(tv, 'skipped-vote-scores');
   await control('end');
   await until(() => scene().type === 'lobby', 'leaving the story gallery');
   assert.equal((await fetch(imageURL)).status, 404);

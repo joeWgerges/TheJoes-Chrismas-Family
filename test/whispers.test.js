@@ -301,93 +301,6 @@ test('whispers reactions are accepted only during the public reveal', () => {
   assert.equal(view().reactions.length, 1, 'a burst of taps is throttled');
 });
 
-test('whispers voting offers five anonymous award categories with no self-voting', () => {
-  const guests = crowd(5); start(); openVote(guests);
-  assert.deepEqual(view(guests[0].id).categories.map((c) => c.key), ['artist', 'comedian', 'translation', 'reader', 'story']);
-  for (const p of guests) {
-    for (const category of view(p.id).categories) {
-      assert.ok(category.candidates.length);
-      assert.ok(category.candidates.every((c) => !Object.hasOwn(c, 'player') && !Object.hasOwn(c, 'owner')));
-      const own = category.candidates.find((c) => !c.eligible);
-      assert.ok(own, 'each category includes the player’s own contribution for explicit exclusion');
-      act(p.id, { t: 'whisperVote', category: category.key, target: own.id });
-      assert.ok(!Object.hasOwn(view(p.id).myVotes, category.key));
-    }
-  }
-});
-
-test('whispers ballot choices stay private and invalid candidates cannot become winners', () => {
-  const guests = crowd(3); start(); openVote(guests);
-  const p = guests[0];
-  const category = view(p.id).categories[0];
-  const candidate = category.candidates.find((c) => c.eligible);
-  act(p.id, { t: 'whisperVote', category: category.key, target: 'invented-entry' });
-  assert.ok(!Object.hasOwn(view(p.id).myVotes, category.key));
-  act(p.id, { t: 'whisperVote', category: category.key, target: candidate.id });
-  assert.equal(view(p.id).myVotes[category.key], candidate.id);
-  assert.ok(!view().myVotes || !Object.keys(view().myVotes).length);
-  assert.ok(!Object.hasOwn(view(guests[1].id).myVotes, category.key));
-});
-
-test('whispers abstaining is allowed and ballots finish only after all five choices', () => {
-  const guests = crowd(3); start(); openVote(guests);
-  act(guests[0].id, { t: 'whisperBallotDone' });
-  assert.equal(view().voted, 0);
-  for (const p of guests) {
-    for (const category of view(p.id).categories) act(p.id, { t: 'whisperVote', category: category.key, target: null });
-    act(p.id, { t: 'whisperBallotDone' });
-  }
-  assert.equal(view().phase, 'results');
-  assert.ok(view().awards.every((a) => a.ids.length === 0));
-  assert.ok(guests.every((p) => p.score === 100));
-});
-
-test('whispers awards the specified bonuses once and shares ties', () => {
-  const guests = crowd(3); start(); openVote(guests);
-  for (const p of guests) {
-    for (const category of view(p.id).categories) {
-      const candidate = category.candidates.find((c) => c.eligible);
-      act(p.id, { t: 'whisperVote', category: category.key, target: candidate.id });
-    }
-    act(p.id, { t: 'whisperBallotDone' });
-  }
-  assert.equal(view().phase, 'results');
-  const bonus = Object.fromEntries(guests.map((p) => [p.id, 0]));
-  const expected = { artist: 200, comedian: 200, translation: 150, reader: 150, story: 200 };
-  assert.equal(view().awards.length, 5);
-  for (const award of view().awards) {
-    assert.equal(award.points, expected[award.key]);
-    assert.ok(award.ids.length);
-    for (const id of award.ids) bonus[id] += award.points;
-  }
-  for (const p of guests) assert.equal(p.score, 100 + bonus[p.id]);
-  const scores = guests.map((p) => p.score);
-  press('finishVote');
-  mock.timers.tick(60_000);
-  assert.deepEqual(guests.map((p) => p.score), scores);
-});
-
-test('whispers finished ballots cannot be rewritten', () => {
-  const guests = crowd(3); start(); openVote(guests);
-  for (const category of view(guests[0].id).categories) act(guests[0].id, { t: 'whisperVote', category: category.key, target: null });
-  act(guests[0].id, { t: 'whisperBallotDone' });
-  const category = view(guests[0].id).categories[0];
-  const target = category.candidates.find((c) => c.eligible);
-  act(guests[0].id, { t: 'whisperVote', category: category.key, target: target.id });
-  assert.equal(view(guests[0].id).myVotes[category.key], null);
-});
-
-test('whispers vote timeout safely finishes partial ballots', () => {
-  const guests = crowd(3); start(); openVote(guests);
-  assert.equal(view().endsAt - Date.now(), 60_000);
-  const category = view(guests[0].id).categories[0];
-  const target = category.candidates.find((c) => c.eligible);
-  act(guests[0].id, { t: 'whisperVote', category: category.key, target: target.id });
-  expire();
-  assert.equal(view().phase, 'results');
-  assert.ok(view().awards.find((a) => a.key === category.key).ids.length);
-});
-
 test('whispers stale submissions cannot land in the next assignment', () => {
   const guests = crowd(3); start();
   const oldScene = party.sceneId;
@@ -451,32 +364,6 @@ test('whispers reconnect snapshot keeps valid ink and rejects malformed strokes'
   assert.equal(view(guests[0].id).mine.strokes.length, 1);
 });
 
-test('whispers shares an exactly tied award and pays each owner once', () => {
-  const guests = crowd(3); start(); finishStories(guests); revealAll();
-  const drawings = view().memories.flatMap((s) => s.steps).filter((s) => s.type === 'draw');
-  press('vote');
-  for (let i = 0; i < guests.length; i++) {
-    const p = guests[i];
-    const target = drawings.find((e) => e.player === guests[(i + 1) % guests.length].id);
-    act(p.id, { t: 'whisperVote', category: 'artist', target: target.id });
-    for (const category of view(p.id).categories.filter((c) => c.key !== 'artist')) act(p.id, { t: 'whisperVote', category: category.key, target: null });
-    act(p.id, { t: 'whisperBallotDone' });
-  }
-  const award = view().awards.find((a) => a.key === 'artist');
-  assert.equal(award.votes, 1);
-  assert.deepEqual(new Set(award.ids), new Set(guests.map((p) => p.id)));
-  assert.ok(guests.every((p) => p.score === 300));
-});
-
-test('whispers removed candidates cannot receive a vote', () => {
-  const guests = crowd(4); start(); finishStories(guests); revealAll();
-  const lost = view().memories.flatMap((s) => s.steps).find((e) => e.type === 'draw' && e.player === guests[3].id);
-  press('vote');
-  party.kick(guests[3].id);
-  act(guests[0].id, { t: 'whisperVote', category: 'artist', target: lost.id });
-  assert.ok(!Object.hasOwn(view(guests[0].id).myVotes, 'artist'));
-});
-
 test('whispers replay starts fresh memories while preserving earned party points', () => {
   const guests = crowd(3); start('little'); openVote(guests); press('finishVote');
   const arts = view().memories.flatMap((story) => story.steps).filter((s) => s.type === 'draw').map((s) => s.art);
@@ -486,5 +373,272 @@ test('whispers replay starts fresh memories while preserving earned party points
   assert.equal(view().mode, 'little');
   assert.equal(view().step, 0);
   assert.ok(arts.every((art) => !party.gallery.has(art)));
+  assert.deepEqual(guests.map((p) => p.score), scores);
+});
+
+const vote = (id, target, sceneId = party.sceneId) => party.act(id, { t: 'whisperVote', target, sceneId });
+const ownStory = (id) => party.scene.chains.find((story) => story.owner === id).id;
+const resultRow = (id) => view().ranking.find((row) => row.id === id);
+
+test('whispers one-tap vote cards follow the reveal order and exclude your own story', () => {
+  const guests = crowd(5); start(); finishStories(guests); revealAll();
+  const stories = view().memories;
+  press('vote');
+  for (const p of guests) {
+    const entries = view(p.id).entries;
+    assert.deepEqual(entries.map((entry) => entry.id), stories.filter((s) => s.owner !== p.id).map((s) => s.id));
+    assert.deepEqual(entries.map((entry) => entry.number), stories.map((s, i) => s.owner !== p.id ? i + 1 : null).filter(Boolean));
+    assert.equal(view(p.id).votePoints, 50);
+    assert.ok(!Object.hasOwn(view(p.id), 'categories'));
+    for (const entry of entries) {
+      const story = stories.find((s) => s.id === entry.id);
+      assert.equal(entry.original, story.steps[0].text);
+      assert.equal(entry.final, story.steps.at(-1).text);
+      assert.ok(story.steps.some((step) => step.type === 'draw' && step.art === entry.art));
+      assert.ok(!Object.hasOwn(entry, 'owner'));
+    }
+  }
+});
+
+test('whispers one tap locks a private vote and rejects a second vote without extra confirmation', () => {
+  const guests = crowd(4); start(); openVote(guests);
+  const p = guests[0];
+  const [target, other] = view(p.id).entries;
+  vote(p.id, target.id);
+  assert.equal(view(p.id).myVote, target.id);
+  assert.equal(view(p.id).ballotDone, true);
+  assert.equal(view().voted, 1);
+  for (const id of ['host', guests[1].id]) {
+    assert.ok(view(id).myVote == null);
+    assert.ok(!Object.hasOwn(view(id), 'ballots'));
+    assert.ok(!Object.hasOwn(view(id), 'votes'));
+  }
+  vote(p.id, other.id);
+  vote(p.id, null);
+  assert.equal(view(p.id).myVote, target.id);
+  assert.equal(view().voted, 1);
+});
+
+test('whispers rejects self votes, invented entries and malformed votes without locking the ballot', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  const p = guests[0];
+  for (const target of [ownStory(p.id), 'invented-entry', 0, {}, undefined]) {
+    vote(p.id, target);
+    assert.equal(view(p.id).ballotDone, false);
+    assert.ok(view(p.id).myVote == null);
+    assert.equal(view().voted, 0);
+  }
+  vote(p.id, view(p.id).entries[0].id);
+  assert.equal(view(p.id).ballotDone, true);
+});
+
+test('whispers skipping is one tap, remains private and finishes without awarding vote points', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  vote(guests[0].id, null);
+  assert.equal(view(guests[0].id).ballotDone, true);
+  assert.equal(view(guests[0].id).myVote, null);
+  assert.equal(view().voted, 1);
+  for (const p of guests.slice(1)) vote(p.id, null);
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 0);
+  assert.deepEqual(view().topStories, []);
+  for (const p of guests) assert.deepEqual(resultRow(p.id), { id: p.id, rank: 1, points: 100, base: 100, votes: 0, bonus: 0 });
+});
+
+test('whispers each vote adds 50 to its story starter and final scores include this game only', () => {
+  const [a, b, c] = crowd(3);
+  for (const p of [a, b, c]) p.score = 900;
+  start(); openVote([a, b, c]);
+  const aStory = ownStory(a.id), bStory = ownStory(b.id);
+  vote(a.id, bStory); vote(b.id, aStory); vote(c.id, aStory);
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 3);
+  assert.deepEqual(view().topStories, [aStory]);
+  assert.deepEqual(resultRow(a.id), { id: a.id, rank: 1, points: 200, base: 100, votes: 2, bonus: 100 });
+  assert.deepEqual(resultRow(b.id), { id: b.id, rank: 2, points: 150, base: 100, votes: 1, bonus: 50 });
+  assert.deepEqual(resultRow(c.id), { id: c.id, rank: 3, points: 100, base: 100, votes: 0, bonus: 0 });
+  assert.deepEqual([a.score, b.score, c.score], [1100, 1050, 1000]);
+  assert.equal(view().memories.length, 3);
+});
+
+test('whispers tally pays each vote once despite repeated finish, timer and stale taps', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  const sceneId = party.sceneId;
+  const target = ownStory(guests[1].id);
+  vote(guests[0].id, target);
+  press('finishVote');
+  const scores = guests.map((p) => p.score);
+  press('finishVote');
+  for (const p of guests) vote(p.id, target, sceneId);
+  mock.timers.tick(180_000);
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 1);
+  assert.deepEqual(guests.map((p) => p.score), scores);
+});
+
+for (const [n, seconds] of [[3, 30], [6, 30], [7, 32], [24, 60]]) {
+  test(`whispers ${n} players have ${seconds} seconds for one favorite-story vote`, () => {
+    const guests = crowd(n); start(); openVote(guests);
+    assert.equal(view().endsAt - Date.now(), seconds * 1000);
+    mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(view().phase, 'vote');
+    mock.timers.tick(1);
+    assert.equal(view().phase, 'results');
+    assert.equal(view().voteCount, 0);
+  });
+}
+
+test('whispers vote pause preserves remaining time and submissions remain private', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  mock.timers.tick(5000);
+  const oldSceneId = party.sceneId;
+  press('pause');
+  assert.equal(view().remainingMs, 25000);
+  mock.timers.tick(120000);
+  assert.equal(view().phase, 'vote');
+  vote(guests[0].id, ownStory(guests[1].id), oldSceneId);
+  assert.equal(view(guests[0].id).ballotDone, false);
+  vote(guests[0].id, ownStory(guests[1].id));
+  assert.equal(view(guests[0].id).ballotDone, true);
+  press('resume');
+  assert.equal(view().endsAt - Date.now(), 25000);
+  expire();
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 1);
+});
+
+test('whispers host can skip voting and show tied completion scores directly', () => {
+  const guests = crowd(5); start(); finishStories(guests); revealAll();
+  assert.ok(party.view('host').controls.some((control) => control.do === 'skipVote'));
+  press('skipVote');
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 0);
+  assert.deepEqual(view().topStories, []);
+  assert.ok(view().ranking.every((row) => row.points === 200 && row.base === 200 && row.bonus === 0 && row.rank === 1));
+});
+
+test('whispers voting needs at least two explicitly started stories', () => {
+  const guests = crowd(3); start();
+  text(guests[0].id, 'A penguin with a Christmas cake');
+  expire();
+  while (['draw', 'guess'].includes(view().phase)) completeStep(guests);
+  revealAll(); press('vote');
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 0);
+});
+
+test('whispers a fully timed-out game goes straight to zero scores', () => {
+  crowd(3); start();
+  for (let i = 0; i < 3; i++) expire();
+  revealAll(); press('vote');
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 0);
+  assert.ok(view().ranking.every((row) => row.base === 0 && row.bonus === 0 && row.points === 0));
+});
+
+test('whispers removed voters do not contribute points, and disconnected voters can return', () => {
+  const guests = crowd(4); start(); openVote(guests);
+  const target = ownStory(guests[2].id);
+  vote(guests[0].id, target);
+  party.kick(guests[0].id);
+  party.setConnected(guests[1].id, false);
+  vote(guests[1].id, target);
+  assert.equal(view().voted, 0);
+  party.setConnected(guests[1].id, true);
+  vote(guests[1].id, target);
+  press('finishVote');
+  assert.equal(view().voteCount, 1);
+  assert.equal(resultRow(guests[2].id).bonus, 50);
+  assert.ok(!view().ranking.some((row) => row.id === guests[0].id));
+});
+
+test('whispers removed stories disappear and prior votes for them earn no bonus', () => {
+  const guests = crowd(4); start(); openVote(guests);
+  const target = ownStory(guests[3].id);
+  vote(guests[0].id, target);
+  party.kick(guests[3].id);
+  for (const p of guests.slice(0, 3)) assert.ok(!view(p.id).entries.some((entry) => entry.id === target));
+  vote(guests[1].id, target);
+  assert.equal(view(guests[1].id).ballotDone, false);
+  press('finishVote');
+  assert.equal(view().voteCount, 0);
+  assert.deepEqual(view().topStories, []);
+  assert.ok(view().ranking.every((row) => row.bonus === 0));
+});
+
+test('whispers late guests cannot vote in an already running game', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  const { player: late } = party.join('Late guest'); party.setConnected(late.id, true);
+  vote(late.id, ownStory(guests[0].id));
+  assert.equal(view().voted, 0);
+  assert.equal(view().voters, 3);
+  assert.ok(!view(late.id).ballotDone);
+  press('finishVote');
+  assert.equal(late.score, 0);
+  assert.ok(!view().ranking.some((row) => row.id === late.id));
+});
+
+test('whispers 24 cyclic votes produce shared top stories and tied final ranks', () => {
+  const guests = crowd(24); start(); openVote(guests);
+  const targets = guests.map((p) => ownStory(p.id));
+  for (let i = 0; i < guests.length; i++) vote(guests[i].id, targets[(i + 1) % guests.length]);
+  assert.equal(view().phase, 'results');
+  assert.equal(view().voteCount, 24);
+  assert.deepEqual(new Set(view().topStories), new Set(targets));
+  assert.ok(view().ranking.every((row) => row.base === 200 && row.votes === 1 && row.bonus === 50 && row.points === 250 && row.rank === 1));
+  assert.ok(guests.every((p) => p.score === 250));
+});
+
+test('whispers equal totals share ranks with the following place skipped', () => {
+  const [a, b, c, d] = crowd(4); start(); openVote([a, b, c, d]);
+  vote(a.id, ownStory(b.id)); vote(b.id, ownStory(a.id));
+  vote(c.id, ownStory(b.id)); vote(d.id, ownStory(a.id));
+  assert.equal(view().phase, 'results');
+  assert.deepEqual(view().ranking.map((row) => row.rank), [1, 1, 3, 3]);
+  assert.equal(resultRow(a.id).points, 200);
+  assert.equal(resultRow(b.id).points, 200);
+  assert.equal(resultRow(c.id).points, 100);
+  assert.equal(resultRow(d.id).points, 100);
+  assert.deepEqual(new Set(view().topStories), new Set([ownStory(a.id), ownStory(b.id)]));
+});
+
+test('whispers all votes locked while paused wait for resume before paying points', () => {
+  const guests = crowd(3); start(); openVote(guests); press('pause');
+  for (let i = 0; i < guests.length; i++) vote(guests[i].id, ownStory(guests[(i + 1) % guests.length].id));
+  assert.equal(view().phase, 'vote');
+  assert.equal(view().voted, 3);
+  assert.ok(guests.every((p) => p.score === 100));
+  mock.timers.tick(120000);
+  assert.equal(view().phase, 'vote');
+  press('resume');
+  assert.equal(view().phase, 'results');
+  assert.ok(guests.every((p) => p.score === 150));
+});
+
+test('whispers a removed favorite unlocks the voter so they can pick another story', () => {
+  const guests = crowd(4); start(); openVote(guests);
+  const target = ownStory(guests[3].id);
+  vote(guests[0].id, target);
+  assert.equal(view(guests[0].id).ballotDone, true);
+  party.kick(guests[3].id);
+  assert.equal(view(guests[0].id).ballotDone, false);
+  assert.ok(view(guests[0].id).myVote == null);
+  const replacement = view(guests[0].id).entries[0];
+  vote(guests[0].id, replacement.id);
+  assert.equal(view(guests[0].id).ballotDone, true);
+  press('finishVote');
+  const winningStory = party.scene.chains.find((s) => s.id === replacement.id);
+  assert.equal(view().voteCount, 1);
+  assert.equal(resultRow(winningStory.owner).bonus, 50);
+});
+
+test('whispers votes after the clock deadline are ignored and do not alter scores', () => {
+  const guests = crowd(3); start(); openVote(guests);
+  const sceneId = party.sceneId;
+  const target = view(guests[0].id).entries[0].id;
+  expire();
+  const scores = guests.map((p) => p.score);
+  vote(guests[0].id, target, sceneId);
+  assert.equal(view().voteCount, 0);
   assert.deepEqual(guests.map((p) => p.score), scores);
 });

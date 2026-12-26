@@ -91,7 +91,8 @@ Have everyone join before **Start**. Each player starts a different story at the
 2. Draw the sentence you receive without letters or numbers. The next person sees only the drawing and writes a guess. With five or more players, the family draws and guesses once more. Each finished drawing and submitted guess earns 50 points. Spelling does not matter.
 3. The admin can pause the timer. The next step begins as soon as everyone finishes. New guests can watch until the next game.
 4. On the TV, press **Next reveal** to see each step, with a three-second drawing replay. Choose **Show whole story** for a faster reveal. Send reactions from your phone.
-5. Pick favorites privately on your phone. You can skip an award. Best drawing, funniest drawing and favorite story each earn 200 points. Most surprising transformation and most accurate guess each earn 150. Tied winners share the honor and each receive the full points.
+5. After the last reveal, choose **Vote for funniest story** or **Skip voting**. Tap one story on your phone to vote privately, or tap **Skip vote**. The phone leaves out the story you started. Each vote adds 50 points for the player who started that story.
+6. When everyone finishes, the TV ranks the players and each phone shows its own score. Ties share a place. A drawing, a guess and two votes add up to 200 points. The host can choose **Show scores** at any time during voting.
 
 **Save before starting another game.** Select **Save this story** after a completed reveal or choose a story from the results. The PNG includes the drawings, sentences, names and date. If the TV browser cannot download files, use a phone. The app clears the gallery when you leave or replay. Nothing is posted to social media.
 

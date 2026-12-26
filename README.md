@@ -19,7 +19,7 @@ Whoever you pick as admin starts the games from their own phone, and plays too. 
 
 Choose from 16 games. The admin can pick a mode on the TV or phone before pressing **Start**.
 
-**[Christmas Whispers](HOW_TO_RUN.md#christmas-whispers)** (3–24 players) turns secret sentences into drawings and guesses. Watch each story unfold, vote on five awards and save a PNG of the full story before leaving. [Browse 120 prompts](docs/christmas-whispers-prompts.md)
+**[Christmas Whispers](HOW_TO_RUN.md#christmas-whispers)** (3–24 players) turns secret sentences into drawings and guesses. Watch each story unfold, tap once to pick the funniest one and save a PNG before leaving. You can also skip voting. [Browse 120 prompts](docs/christmas-whispers-prompts.md)
 
 **[Save Santa!](HOW_TO_RUN.md#save-santa)** (2–24 players) gives everyone a repair request that only a teammate can complete. Keep the sleigh in the sky through three timed missions.
 
