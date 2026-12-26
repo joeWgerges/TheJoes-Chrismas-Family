@@ -1,7 +1,28 @@
 import { html, useState, useEffect } from '/vendor/preact.js';
 import { knit } from '/knit.js';
+import { MODES, findMode } from '/modes.js';
 
 export const RULES = {
+  clues: {
+    title: 'Bible Clue Race', icon: 'clues', blurb: 'Guess a person or place from three Bible clues.',
+    steps: ['Six mysteries. A new hint appears every 8 seconds.', 'Tap one answer per mystery. A wrong guess earns zero, so wait for another hint if you need it.', 'First correct gets 300 points, then 200, 150 and 100. Add 50 on hint one or 25 on hint two.'],
+  },
+  whispers: {
+    title: 'Christmas Whispers', icon: 'whisper', blurb: 'Pass secret sentences and drawings. Watch the stories change.',
+    steps: ['Write a short sentence or pick one of three ideas. Keep it secret!', 'Draw what you read or guess what you see. No writing on drawings.', 'Watch every story unfold on TV, then vote for your favorites.'],
+  },
+  rescue: {
+    title: 'Save Santa!', icon: 'santa', blurb: 'Call out repairs. Only a teammate has the right controls.',
+    steps: ['Read the name and repair on your phone out loud. Someone else has the controls!', 'When you hear your name, tap the matching control or set the slider. Beat the timer!', 'Meet the repair goals and keep the sleigh flying through three missions.'],
+  },
+  present: {
+    title: 'One More Present', icon: 'gift', blurb: 'Keep your points or risk them on a shared present.',
+    steps: ['Start each of three rounds with 100 points. Four gifts add points or double them. One hides coal.', 'Pick Keep or Risk in secret. If time runs out after 10 seconds, you keep your points.', 'Everyone who risks opens the same gift. Coal takes only unbanked points. Once safe, send reactions to the TV!'],
+  },
+  joes: {
+    title: 'Who Knows the Joes?', icon: 'heart', blurb: 'How well can you guess each other’s answers?',
+    steps: ['Each person gets two turns in the spotlight. Pick your answer in secret.', 'Everyone else has 20 seconds to guess. Each match earns 100 points.', 'If everyone guesses right, the person in the spotlight gets 50 bonus points.'],
+  },
   race: {
     title: 'Kimos Race', icon: 'deer', blurb: 'Tap your hooves. Freeze when Santa looks.',
     steps: ['Tap left, right, left, right with both thumbs.', 'When Santa looks up, freeze. Tap and you slide back.', 'First across the line takes 500 points.'],
@@ -35,8 +56,8 @@ export const RULES = {
     steps: ['Everyone gets the same five-letter word. It has something to do with Christmas.', 'Green is the right spot. Gold is the wrong spot. Dark is not in the word.', 'First to solve it takes 500 points. No clock, so everyone else can keep going for fewer.'],
   },
   trivia: {
-    title: 'Christmas Bible Trivia', icon: 'bible', blurb: 'How well do you know the real story?',
-    steps: ['Ten questions on your own phone, at your own pace. Nobody has to wait for anyone.', 'Everyone gets the same questions in a different order. Each right answer is 100 points.', 'Careful. Some things everyone "knows" are not actually in there.'],
+    title: 'Bible Trivia', icon: 'bible', blurb: 'Choose Christmas, Family, Funny Bible Facts or Kids.',
+    steps: ['Answer ten questions on your phone at your own pace.', 'Everyone gets the same questions in a different order. Each correct answer earns 100 points.', 'You’ll see the answer and Bible reference after every pick.'],
   },
   sketch: {
     title: 'Sketch-Off', icon: 'pencil', blurb: 'Same prompt, everyone draws. Vote for the best.',
@@ -114,6 +135,18 @@ export const Timer = ({ endsAt }) => {
 export const Knit = ({ name, color, cls = '' }) => html`<img class=${`knit ${cls}`} src=${knit(name, color)} alt="" draggable="false" />`;
 export const Person = ({ p, cls = '', children }) => p && html`<span class=${`person ${cls}`}><${Knit} name=${p.motif} color=${p.color} /><span class="pname">${p.name}</span>${children}</span>`;
 export const Steps = ({ game }) => html`<ol class="steps">${RULES[game].steps.map((s) => html`<li>${s}</li>`)}</ol>`;
+export function ModePicker({ view, send }) {
+  const { game, mode } = view.scene;
+  if (!MODES[game]) return null;
+  if (!view.controls.length) return html`<p class="mode-waiting">${findMode(game, mode)?.title} · Waiting for the host</p>`;
+  return html`<div class="mode-picker" role="group" aria-label="Game mode">
+    ${MODES[game].map(({ id, title, description }) => html`<button key=${id} type="button" aria-label=${title} aria-pressed=${mode === id}
+      onClick=${() => send({ t: 'control', do: 'mode', mode: id, sceneId: view.sceneId })}>
+      <strong>${title}</strong><span>${description}</span>
+    </button>`)}
+  </div>`;
+}
+
 export const byId = (view) => { const m = new Map(view.players.map((p) => [p.id, p])); return (id) => m.get(id) ?? { id, name: 'Someone who left', color: '#4B5563', motif: 'star' }; };
 export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 

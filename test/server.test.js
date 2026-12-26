@@ -67,3 +67,25 @@ test('phones cannot appoint themselves admin or read the save', async () => {
   assert.equal(got.filter((m) => m.t === 'view').at(-1).view.me.captain, false);
   ws.close();
 });
+
+test('private TV link authenticates without a key in the WebSocket URL and keeps it out of the QR', async () => {
+  const tv = await open('?role=tv');
+  const ready = next(tv);
+  tv.send(JSON.stringify({ t: 'openTV', key: 'sesame' }));
+  const { view } = await ready;
+  assert.equal(view.games.length, 16);
+  assert.equal(view.links.online.url, 'https://party.example');
+  assert.equal(view.links.wifi, null);
+  assert.equal(JSON.stringify(view).includes('sesame'), false);
+  tv.close();
+});
+
+test('the TV handshake requires the right key before sending a view', async () => {
+  const tv = await open('?role=tv');
+  const received = [];
+  tv.on('message', data => received.push(data));
+  const closed = new Promise((ok) => tv.once('close', ok));
+  tv.send(JSON.stringify({ t: 'openTV', key: 'not-the-key' }));
+  assert.equal(await closed, 4003);
+  assert.deepEqual(received, []);
+});

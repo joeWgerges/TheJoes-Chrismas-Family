@@ -188,8 +188,8 @@ test('impostor: timers carry the round to the end if everyone wanders off', () =
 });
 
 test('removing a guest mid-game does not break any screen', () => {
-  const guests = crowd(14);
-  for (const game of ['race', 'snow', 'slice', 'flick', 'duel', 'tug', 'impostor', 'wordle', 'charades', 'sketch', 'trivia']) {
+  const guests = crowd(16);
+  for (const game of ['race', 'snow', 'slice', 'flick', 'duel', 'tug', 'impostor', 'wordle', 'charades', 'sketch', 'trivia', 'joes', 'present', 'whispers', 'rescue', 'clues']) {
     start(game);
     const { player } = party.join(`Extra ${game}`);
     party.setConnected(player.id, true);

@@ -11,8 +11,8 @@ import { Party } from './game.js';
 import { toSvg } from './public/ink.js';
 
 const PORT = Number(process.env.PORT) || 4477;
-// Set when this runs on a real server. Railway fills in its own domain.
-const PUBLIC_URL = process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
+// Use the hosted HTTPS origin for the phone QR and disable local TV trust online.
+const PUBLIC_URL = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
 const HOST_KEY = process.env.HOST_KEY || randomBytes(9).toString('base64url');
 const useTunnel = !PUBLIC_URL && !process.env.NO_TUNNEL;
 const root = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -33,8 +33,13 @@ addFile('/vendor/body.woff2', './node_modules/@fontsource-variable/familjen-grot
 const server = createServer((req, res) => {
   let path;
   try { path = new URL(req.url, 'http://x').pathname; } catch { return res.writeHead(400).end('Bad request'); }
-  const art = path.match(/^\/art\/([0-9a-f-]{36})\.svg$/);
+  const art = path.match(/^\/art\/([0-9a-f-]{36})\.(svg|json)$/);
   const strokes = art && party.gallery.get(art[1]);
+  if (strokes && art[2] === 'json') {
+    // The drawing's opaque id is shared with its guesser, then the audience at reveal.
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'private, no-store' });
+    return res.end(JSON.stringify(strokes));
+  }
   if (strokes) {
     res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'private, max-age=86400', 'content-security-policy': "default-src 'none'" });
     return res.end(toSvg(strokes));
@@ -150,6 +155,9 @@ wss.on('connection', (ws, req) => {
     if (!local && params.get('key') !== HOST_KEY) return ws.close(4003, 'Not allowed');
     ws.isHost = true;
   }
+  // A TV opened from a private fragment link sends the key in its first
+  // message, keeping it out of the page and WebSocket request URLs.
+  const screen = params.get('role') === 'tv';
   ws.alive = true;
   sockets.add(ws);
   if (ws.isHost) pushView(ws);
@@ -160,6 +168,11 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     try {
+      if (screen && !ws.isHost) {
+        if (msg.t !== 'openTV' || msg.key !== HOST_KEY) return ws.close(4003, 'Not allowed');
+        ws.isHost = true;
+        return pushView(ws);
+      }
       if (ws.isHost) onHostMessage(ws, msg);
       else onPlayerMessage(ws, msg);
     } catch (err) { console.error('Ignored a bad message:', err.message); } // one odd message must not end the party
@@ -271,7 +284,11 @@ server.on('error', (err) => {
   process.exit(1);
 });
 server.listen(PORT, () => {
-  if (PUBLIC_URL) return console.log(`Phones join at: ${PUBLIC_URL}\nBig screen:     ${PUBLIC_URL}/host?key=${HOST_KEY}`);
+  if (PUBLIC_URL) {
+    console.log(`Phones join at: ${PUBLIC_URL}`);
+    if (!process.env.HOST_KEY) console.log(`Temporary TV link: ${PUBLIC_URL}/tv#key=${HOST_KEY}`);
+    return;
+  }
   const ip = wifiAddress();
   links.wifi = ip ? `http://${ip}:${PORT}` : null;
   const screen = `http://localhost:${PORT}/host`;

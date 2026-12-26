@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js --open",
-    "test": "node --test test/game.test.js test/arena.test.js test/swipe.test.js test/server.test.js",
+    "test": "node --test test/*.test.js",
     "e2e": "sh test/all.sh",
     "deploy": "node publish.mjs"
   },

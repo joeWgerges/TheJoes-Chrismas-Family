@@ -1,5 +1,5 @@
 // Plays one game with real browser pages: one big screen and six phones.
-// node test/e2e.mjs race | impostor | wordle | charades | sketch | trivia | snow | slice | flick | duel | tug. Each part starts its own server, so they can run together.
+// node test/e2e.mjs race | impostor | wordle | charades | sketch | trivia | joes | present | snow | slice | flick | duel | tug. Each part starts its own server, so they can run together.
 import { chromium, devices } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -10,15 +10,18 @@ import { WORDLE_WORDS, TRIVIA } from '../content.js';
 import { FIELD, middleOf, powerFor, presentAt, speedFor, targetX, throwFrom } from '../public/flight.js';
 
 const PART = process.argv[2];
-const PORT = ({ race: 4501, impostor: 4503, wordle: 4507, charades: 4508, sketch: 4511, trivia: 4515, snow: 4517, duel: 4518, tug: 4519, slice: 4523, flick: 4524 }[PART] ?? NaN) + 100 * (Number(process.env.SHIFT) || 0); // SHIFT lets copies run side by side
-if (!PORT) throw new Error('Say which game: race, impostor, wordle, charades, sketch, trivia, snow, slice, flick, duel or tug');
+const PORT = ({ race: 4501, impostor: 4503, wordle: 4507, charades: 4508, sketch: 4511, trivia: 4515, snow: 4517, duel: 4518, tug: 4519, slice: 4523, flick: 4524, joes: 4527, present: 4529 }[PART] ?? NaN) + 100 * (Number(process.env.SHIFT) || 0); // SHIFT lets copies run side by side
+if (!PORT) throw new Error('Say which game: race, impostor, wordle, charades, sketch, trivia, joes, present, snow, slice, flick, duel or tug');
 const HOST = `http://localhost:${PORT}/host`;
 const URL_ = `http://localhost:${PORT}/`;
 const NAMES = ['Alex', 'Bartholomew J', 'Cam', 'Dee', 'Eli', 'Frankie'];
 const OUT = new URL('../.artifacts/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
-setTimeout(() => { console.log('Gave up after 75 seconds'); process.exit(2); }, 75_000).unref();
-const server = spawn(process.execPath, [new URL('../server.js', import.meta.url).pathname], { env: { ...process.env, PORT, NO_TUNNEL: '1', PARTY_PACE: PART === 'duel' ? '0.2' : '0.3' }, stdio: ['ignore', 'pipe', 'inherit'] });
+setTimeout(() => { console.log('Gave up after 120 seconds'); process.exit(2); }, 120_000).unref();
+// The accelerated Slice test needs a round with coal to exercise the freeze.
+// Keep its randomized fixture reproducible without changing the live game.
+const testArgs = PART === 'slice' ? ['--random-seed=121'] : [];
+const server = spawn(process.execPath, [...testArgs, new URL('../server.js', import.meta.url).pathname], { env: { ...process.env, PORT, NO_TUNNEL: '1', PARTY_PACE: PART === 'duel' ? '0.2' : '0.3' }, stdio: ['ignore', 'pipe', 'inherit'] });
 process.on('exit', () => server.kill());
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1)); // so the line above still runs
 await new Promise((ready, fail) => { server.stdout.once('data', ready); server.once('exit', () => fail(new Error(`Port ${PORT} is busy`))); });
@@ -268,8 +271,8 @@ const inked = (page) => page.evaluate(() => { const c = document.querySelector('
 await lead(/Sketch-Off/);
 await shot(tv, '50-tv-sketch-intro');
 await lead('Start');
-for (let round = 1; round <= 3; round++) {
-  await tv.getByText(`Drawing ${round} of 3`).waitFor();
+for (let round = 1; round <= 4; round++) {
+  await tv.getByText(`Drawing ${round} of 4`).waitFor();
   await all(({ page }) => page.locator('canvas').waitFor());
   await all(({ page }, i) => draw(page, art[(i + round) % 3]));
   if (round === 1) {
@@ -301,7 +304,7 @@ for (let round = 1; round <= 3; round++) {
   await tv.locator('.podium').waitFor();
   await tv.waitForTimeout(300);
   if (round === 1) { await shot(tv, '56-tv-sketch-result'); await shot(captain.page, '57-phone-sketch-result'); }
-  await lead(round < 3 ? 'Next drawing' : 'See the scores');
+  await lead(round < 4 ? 'Next drawing' : 'See the scores');
 }
 }
 
@@ -385,24 +388,30 @@ await tv.getByText('Find yourself').waitFor();
 await tv.waitForTimeout(400);
 await shot(tv, '81-tv-snow-countdown'); await shot(second.page, '82-phone-snow-countdown');
 await tv.getByText('6 standing').waitFor();
-const id = seen.view.players.find((p) => p.name === 'Alex').id;
+// The spawn order is random. Choose a lane with space to move toward the
+// centre; at the diagonal spawns, a tree can stop a correct drag after 59 px.
+for (let i = 0; !seen.tick?.f && i < 50; i++) await tv.waitForTimeout(20);
+const driverPlayer = seen.view.players.filter((p) => p.name !== second.name)
+  .sort((a,b) => Math.abs(seen.tick.f[b.id][0] - 800) - Math.abs(seen.tick.f[a.id][0] - 800))[0];
+const id = driverPlayer.id;
+const driver = phones.find((p) => p.name === driverPlayer.name).page;
 const where = () => seen.tick.f[id];
-const box = await captain.page.locator('.stick').boundingBox();
+const box = await driver.locator('.stick').boundingBox();
 const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
-await captain.page.waitForTimeout(150);
+await driver.waitForTimeout(150);
 const before = [...where()];
 const [toX, toY] = [Math.sign(800 - before[0]) || 1, Math.sign(450 - before[1]) || 1]; // toward the middle
-await captain.page.mouse.move(cx, cy); await captain.page.mouse.down(); await captain.page.mouse.move(cx + toX * 90, cy + toY * 40, { steps: 4 });
-await captain.page.waitForTimeout(500);
+await driver.mouse.move(cx, cy); await driver.mouse.down(); await driver.mouse.move(cx + toX * 90, cy + toY * 40, { steps: 4 });
+await driver.waitForTimeout(500);
 const moving = [...where()];
 assert.ok((moving[0] - before[0]) * toX > 60, `dragging moves you: ${before[0]} to ${moving[0]}`);
-await press(captain.page, '.throw');
+await press(driver, '.throw');
 let thrown = 0;
-for (let i = 0; i < 12 && !thrown; i++) { thrown = seen.tick.b.length; await captain.page.waitForTimeout(25); }
+for (let i = 0; i < 12 && !thrown; i++) { thrown = seen.tick.b.length; await driver.waitForTimeout(25); }
 assert.ok(thrown > 0, 'a throw puts a snowball in the air');
-await captain.page.mouse.up();
-await captain.page.waitForTimeout(250);
-const stopped = [...where()]; await captain.page.waitForTimeout(250);
+await driver.mouse.up();
+await driver.waitForTimeout(250);
+const stopped = [...where()]; await driver.waitForTimeout(250);
 assert.ok(Math.abs(where()[0] - stopped[0]) < 6, 'letting go stops you');
 { // Two real fingers: one drags the whole time, the other holds, lets go, then taps.
   const sent = [];
@@ -443,6 +452,121 @@ await tv.getByRole('button', { name: 'End game' }).click();
 
 const watchSends = (page) => page.evaluate(() => { window.sent = []; const { send } = WebSocket.prototype; WebSocket.prototype.send = function (d) { window.sent.push(JSON.parse(d)); return send.call(this, d); }; });
 const until = async (test, what, ms = 25_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (test()) return; await tv.waitForTimeout(15); } throw new Error(`Timed out waiting for ${what}`); };
+
+if (PART === 'present') {
+  const seen = await spy();
+  const scene = () => seen.view?.scene;
+  assert.equal(tv.url(), HOST);
+  assert.match(await tv.title(), /The Joes Christmas/);
+  await tv.getByRole('button', { name: 'Turn sound on' }).click();
+  await lead(/One More Present/);
+  await tv.getByRole('heading', { name: 'One More Present' }).waitFor();
+  await shot(tv, 'present-intro');
+  await lead('Start');
+  for (let round = 1; round <= 3; round++) {
+    await until(() => scene()?.phase === 'choose' && scene().round === round, 'fresh presents');
+    if (round === 1) {
+      await tv.locator('.present-tree').first().waitFor();
+      await captain.page.locator('.gift-keep').waitFor();
+      await shot(tv, 'present-tree');
+      await shot(captain.page, 'present-phone');
+      await shot(phones[2].page, 'present-small');
+      await lead('Pause timer');
+      await captain.page.getByRole('button', { name: 'Resume timer' }).waitFor();
+      await captain.page.locator('.gift-keep').click();
+      await until(() => scene().decided === 1, 'private pick');
+      assert.deepEqual(scene().keepers, []);
+      await tv.getByRole('button', { name: /Resume timer/ }).click();
+      await until(() => !scene().paused, 'clock restarted');
+      await Promise.all(phones.slice(1).map(({ page }) => page.locator('.gift-risk').click()));
+      await until(() => scene().phase === 'countdown', 'shared countdown');
+      await lead('Pause timer');
+      await until(() => scene().paused, 'paused countdown');
+      await captain.page.getByRole('button', { name: 'Laugh' }).click();
+      await until(() => scene().reactions.some((r) => r.kind === 'laugh'), 'reaction received');
+      await tv.locator('.present-reaction').filter({ hasText: captain.name }).first().waitFor();
+      await shot(captain.page, 'present-reactions');
+      await lead('Resume timer');
+      await until(() => scene().phase === 'reveal', 'shared gift');
+      await tv.waitForTimeout(250);
+      await shot(tv, 'present-reveal');
+      await until(() => ['choose', 'roundEnd'].includes(scene().phase), 'next decision');
+      if (scene().phase === 'choose') {
+        await shot(second.page, 'present-higher-risk');
+        await Promise.all(phones.slice(1).map(({ page }) => page.locator('.gift-keep').click()));
+      }
+      const lines = await tv.evaluate(() => window.spoken.map(([, text]) => text));
+      assert.ok(lines.some((line) => NAMES.some((name) => line.includes(name))), 'personalized narration');
+    } else {
+      await all(({ page }) => page.locator('.gift-keep').click());
+    }
+    await until(() => scene().phase === 'roundEnd', 'round scores');
+    assert.equal(scene().rows.find((r) => r.id === seen.view.players[0].id).points, round * 100);
+    await lead(round === 3 ? 'See the awards' : 'Next round');
+  }
+  await until(() => scene().phase === 'results', 'awards');
+  for (const award of scene().awards) await captain.page.getByText(award.title, { exact: true }).waitFor();
+  await tv.locator('.present-results').waitFor();
+  await shot(tv, 'present-awards');
+  await shot(captain.page, 'present-awards-phone');
+  await lead('Play again');
+  await captain.page.locator('.gift-keep').waitFor();
+  await lead('End game');
+}
+
+if (PART === 'joes') {
+  const seen = await spy();
+  assert.equal(tv.url(), HOST);
+  assert.match(await tv.title(), /The Joes Christmas/);
+  await tv.getByRole('button', { name: 'Turn sound on' }).click();
+  await lead(/Who Knows the Joes/);
+  await tv.getByRole('heading', { name: 'Who Knows the Joes?' }).waitFor();
+  await shot(tv, 'joes-intro');
+  await lead('Start');
+  const turns = phones.length * 2;
+  for (let i = 1; i <= turns; i++) {
+    await until(() => seen.view?.scene.phase === 'play' && seen.view.scene.round === i, 'question ' + i);
+    const round = seen.view.scene;
+    await tv.getByText(round.question, { exact: true }).waitFor();
+    await all(({ page }) => page.getByText(round.question, { exact: true }).waitFor());
+    if (i === 1) {
+      await tv.waitForFunction((texts) => texts.every((t) => window.spoken.some(([, line]) => line.includes(t))), [round.question, ...round.choices]);
+      await shot(tv, 'joes-question');
+      await shot(captain.page, 'joes-phone');
+      await shot(phones[2].page, 'joes-small-phone');
+      await lead('Pause timer');
+      await tv.getByRole('button', { name: /Resume timer/ }).click();
+      await captain.page.getByRole('button', { name: 'Pause timer' }).waitFor();
+    }
+    await all(async ({ name, page }, index) => {
+      const correct = i === 1 || name === round.featuredName || index === 0;
+      const choice = correct ? 0 : (index % 3) + 1;
+      await page.getByRole('button', { name: 'ABCD'[choice] + '. ' + round.choices[choice], exact: true }).click();
+    });
+    await until(() => seen.view.scene.phase === 'countdown', 'locked choices');
+    assert.ok(!('answer' in seen.view.scene));
+    await until(() => seen.view.scene.phase === 'reveal', 'TV reveal');
+    assert.equal(seen.view.scene.answer, 0);
+    assert.equal(Object.keys(seen.view.scene.picks).length, phones.length);
+    if (i <= 2) {
+      await tv.getByRole('button', { name: /Next question/ }).waitFor();
+      for (const name of NAMES) assert.ok((await tv.locator('main').innerText()).includes(name));
+      await shot(tv, i === 1 ? 'joes-bonus' : 'joes-reveal');
+    }
+    await lead(i === turns ? 'See the winners' : 'Next question');
+  }
+  await until(() => seen.view.scene.phase === 'results', 'award');
+  assert.deepEqual(seen.view.scene.winners, [seen.view.players.find((p) => p.name === captain.name).id]);
+  await tv.getByText(/Knows the Joes Best/i).first().waitFor();
+  await shot(tv, 'joes-winners');
+  await shot(captain.page, 'joes-phone-winner');
+  await lead('Play again');
+  await lead('Skip question');
+  await lead('Next question');
+  await captain.page.getByText('Question 2 of 12', { exact: true }).waitFor();
+  await lead('End game');
+  await until(() => seen.view.scene.type === 'lobby', 'return to lobby', 3000);
+}
 
 if (PART === 'slice') {
 const seen = await spy();
@@ -550,7 +674,13 @@ const flickOn = (page, { across, up }) => page.evaluate(([vx, vy]) => new Promis
   assert.equal((await flicks()).length, 0, 'stopping before letting go is not a flick');
   await touch('touchStart', at(620));
   const begin = Date.now(); let y = 620; let ended = begin;
-  while (Date.now() - begin < 110) { y = 620 - (Date.now() - begin) * 1.5; await touch('touchMove', at(y)); ended = Date.now(); await second.page.waitForTimeout(8); }
+  // Record the time of each position sample before the browser round trip.
+  while (Date.now() - begin < 110) {
+    ended = Date.now();
+    y = 620 - (ended - begin) * 1.5;
+    await touch('touchMove', at(y));
+    await second.page.waitForTimeout(8);
+  }
   await touch('touchEnd', []);
   const [real] = await flicks(); const speed = ((620 - y) / (ended - begin)) * 1000;
   assert.ok(real && Math.abs(real.y / speed - 1) < 0.35, `measured ${real?.y} px a second for a real ${Math.round(speed)}`);

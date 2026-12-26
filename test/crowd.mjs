@@ -1,5 +1,5 @@
 // Twenty guests at once: checks that every big-screen layout still fits.
-// node test/crowd.mjs race | impostor | wordle | charades | sketch | trivia | snow | slice | flick | duel | tug. Each part starts its own server.
+// node test/crowd.mjs race | impostor | wordle | charades | sketch | trivia | joes | present | clues | snow | slice | flick | duel | tug. Each part starts its own server.
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -7,18 +7,19 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 
 const PART = process.argv[2];
-const PORT = { race: 4504, impostor: 4506, wordle: 4509, charades: 4510, sketch: 4512, trivia: 4516, snow: 4520, duel: 4521, tug: 4522, slice: 4525, flick: 4526 }[PART];
-if (!PORT) throw new Error('Say which game: race, impostor, wordle, charades, sketch, trivia, snow, slice, flick, duel or tug');
+const PORT = { race: 4504, impostor: 4506, wordle: 4509, charades: 4510, sketch: 4512, trivia: 4516, snow: 4520, duel: 4521, tug: 4522, slice: 4525, flick: 4526, joes: 4528, present: 4530, clues: 4549 }[PART];
+if (!PORT) throw new Error('Say which game: race, impostor, wordle, charades, sketch, trivia, joes, present, clues, snow, slice, flick, duel or tug');
 const OUT = new URL('../.artifacts/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
-setTimeout(() => { console.log('Gave up after 75 seconds'); process.exit(2); }, 75_000).unref();
+setTimeout(() => { console.log('Gave up after 120 seconds'); process.exit(2); }, 120_000).unref();
 const server = spawn(process.execPath, [new URL('../server.js', import.meta.url).pathname], { env: { ...process.env, PORT, NO_TUNNEL: '1', PARTY_PACE: PART === 'snow' ? '0.1' : ['slice', 'flick'].includes(PART) ? '0.17' : '0.5' }, stdio: ['ignore', 'pipe', 'inherit'] });
 process.on('exit', () => server.kill());
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1)); // so the line above still runs
 await new Promise((ready, fail) => { server.stdout.once('data', ready); server.once('exit', () => fail(new Error(`Port ${PORT} is busy`))); });
 
 const guests = [];
-for (let i = 1; i <= 20; i++) {
+const guestCount = ['joes', 'present', 'clues'].includes(PART) ? 24 : 20;
+for (let i = 1; i <= guestCount; i++) {
   const g = { ws: new WebSocket(`ws://localhost:${PORT}/ws`), view: null };
   g.send = (msg) => g.ws.send(JSON.stringify(msg));
   g.ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'view') g.view = m.view; });
@@ -33,7 +34,7 @@ await page.addInitScript(() => { speechSynthesis.speak = () => {}; }); // it wou
 const problems = [];
 page.on('pageerror', (e) => problems.push(e.message));
 await page.goto(`http://localhost:${PORT}/host`);
-await page.getByText('20 at the party').waitFor();
+await page.getByText(`${guestCount} at the party`).waitFor();
 
 async function check(name) {
   await page.waitForTimeout(900);
@@ -41,6 +42,9 @@ async function check(name) {
   const cut = await page.evaluate(() => {
     const out = [];
     const controls = document.querySelector('.controls')?.getBoundingClientRect();
+    for (const el of document.querySelectorAll('.joes-tv, .joes-tv .joes-answers, .joes-tv .joes-score-patch')) {
+      if (el.scrollHeight > el.clientHeight + 1) out.push(`${el.className} needs scrolling`);
+    }
     for (const el of document.querySelectorAll('main h1, main h2, main li, main button:not(.kick), main .patch, .mini, .frame, .named figcaption, .waiting, .tracks li, .tracks b, .corner, .middle, .match, .crew img, .rosters p, .drum, .snow canvas, .flick canvas, .flight, .slice header h1, .timer, .banner h1, .wordle-tv .answer, .controls button')) {
       const r = el.getBoundingClientRect();
       const label = `${el.tagName} "${el.textContent.trim().slice(0, 24)}"`;
@@ -164,6 +168,80 @@ await check('trivia-results');
 lead('end');
 }
 const until = async (phase, ms = 20_000) => { const end = Date.now() + ms; while (guests[0].view.scene.phase !== phase && Date.now() < end) await page.waitForTimeout(20); assert.equal(guests[0].view.scene.phase, phase); };
+if (PART === 'clues') {
+  const { BIBLE_CLUES } = await import('../bible-clues.js');
+  await check('clues-lobby');
+  await start('clues');
+  for (let round = 1; round <= 6; round++) {
+    await until('play');
+    const { sceneId, scene } = guests[0].view;
+    const card = BIBLE_CLUES.find((item) => item.hints[0] === scene.hints[0]);
+    assert.ok(card);
+    if (round === 1) await check('clues-play');
+    const option = scene.options.indexOf(card.answer);
+    for (const guest of guests) guest.send({ t: 'cluePick', sceneId, option });
+    await until('reveal');
+    assert.equal(guests[0].view.scene.ranking.filter((r) => r.points > 0).length, guestCount);
+    if (round === 1) await check('clues-all-correct');
+    if (round === 2) {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await check('clues-720');
+    }
+    lead('next');
+  }
+  await until('results');
+  await check('clues-results');
+  lead('end');
+}
+if (PART === 'present') {
+  await check('present-lobby');
+  await start('present');
+  const decide = (riskCount) => guests.forEach((g, i) => g.send({
+    t: 'presentPick', sceneId: guests[0].view.sceneId, choice: i < riskCount ? 'risk' : 'keep',
+  }));
+  for (let round = 1; round <= 3; round++) {
+    await until('choose');
+    if (round === 1) await check('present-choose');
+    decide(round === 1 ? 12 : 0);
+    if (round === 1) {
+      await until('countdown');
+      await check('present-countdown');
+      await until('reveal');
+      await check('present-reveal');
+      if (guests[0].view.scene.gift !== 'coal') { await until('choose'); decide(0); }
+    }
+    await until('roundEnd');
+    if (round === 1) await check('present-round');
+    lead('next');
+  }
+  await until('results');
+  await check('present-results');
+  lead('end');
+}
+if (PART === 'joes') {
+  await check('joes-lobby');
+  await start('joes');
+  await until('play');
+  await check('joes-question');
+  for (const g of guests) g.send({ t: 'joesPick', sceneId: g.view.sceneId, option: 0 });
+  await until('reveal');
+  await check('joes-unanimous');
+  lead('next');
+  await until('play');
+  guests.forEach((g, i) => g.send({ t: 'joesPick', sceneId: guests[0].view.sceneId, option: i % 4 }));
+  await until('reveal');
+  await check('joes-reveal');
+  while (guests[0].view.scene.round < guestCount * 2) {
+    lead('next');
+    await until('play');
+    lead('skip');
+    await until('reveal');
+  }
+  lead('next');
+  await until('results');
+  await check('joes-results');
+  lead('end');
+}
 if (PART === 'snow') {
 await settle(); lead('start', { game: 'snow' }); await check('intro-snow'); lead('begin');
 await until('countdown'); await page.waitForTimeout(80); await page.screenshot({ path: `${OUT}crowd-snow-countdown.png` });
@@ -227,9 +305,9 @@ lead('end');
 if (PART !== 'race') await page.getByRole('heading', { name: 'Scores' }).waitFor();
 await page.evaluate(() => document.querySelectorAll('.guests li b').forEach((b) => { b.textContent = '4850'; })); // widest likely score
 await check(`scores-${PART}`);
-await page.getByRole('button', { name: /Crown the winner/ }).click();
+await page.getByRole('button', { name: /Crown the winner/ }).click({ timeout: 30000 });
 await check(`finale-${PART}`);
 await browser.close();
 assert.deepEqual(problems, []);
-console.log(`crowd ${PART}: every big-screen layout fits 20 guests.`);
+console.log(`crowd ${PART}: every big-screen layout fits ${guestCount} guests.`);
 process.exit(0); // open sockets would keep this running

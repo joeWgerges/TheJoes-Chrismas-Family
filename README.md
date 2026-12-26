@@ -17,6 +17,18 @@ Whoever you pick as admin starts the games from their own phone, and plays too. 
 
 ## The games
 
+Choose from 16 games. The admin can pick a mode on the TV or phone before pressing **Start**.
+
+**[Christmas Whispers](HOW_TO_RUN.md#christmas-whispers)** (3–24 players) turns secret sentences into drawings and guesses. Watch each story unfold, vote on five awards and save a PNG of the full story before leaving. [Browse 120 prompts](docs/christmas-whispers-prompts.md)
+
+**[Save Santa!](HOW_TO_RUN.md#save-santa)** (2–24 players) gives everyone a repair request that only a teammate can complete. Keep the sleigh in the sky through three timed missions.
+
+**[Bible Clue Race](HOW_TO_RUN.md#bible-clue-race)** (2–24 players) gives three clues about each of six people or places. Correct guesses score more when they come first or use fewer hints.
+
+**One More Present** (2–24 players) starts everyone with 100 points per round. Keep them or risk them on the next present. Everyone who takes the risk shares the surprise. Once you’re safe, you can send reactions to the TV. [How to play](HOW_TO_RUN.md#one-more-present)
+
+**Who Knows the Joes?** (2–24 players) gives each person two turns in the spotlight. Pick a secret answer on your phone while the family guesses. The TV reads the question and choices aloud with sound enabled, then reveals everyone’s picks after a countdown. [How to play](HOW_TO_RUN.md#who-knows-the-joes) · [Browse the 80 questions](docs/who-knows-the-joes.md)
+
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/race.jpg" alt="Kimos Race on the TV, with a phone that says Santa saw that"><br><b>Kimos Race</b> (2 or more)<br>Tap left, right, left, right. Freeze when Santa looks up, or you slide back.</td>
@@ -39,7 +51,7 @@ Whoever you pick as admin starts the games from their own phone, and plays too. 
 <td width="50%" valign="top"><img src="docs/images/sketch.jpg" alt="Six drawings of a penguin DJ on the TV, with one being drawn on a phone"><br><b>Sketch-Off</b> (3 or more)<br>Everyone draws the same prompt. The drawings go up with no names, and you vote.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/trivia.jpg" alt="Christmas Bible Trivia progress on the TV, with a question on a phone"><br><b>Christmas Bible Trivia</b> (2 or more)<br>Ten questions at your own pace. How many wise men were there? It does not say.</td>
+<td width="50%" valign="top"><img src="docs/images/trivia.jpg" alt="Christmas Bible Trivia progress on the TV, with a question on a phone"><br><b><a href="HOW_TO_RUN.md#bible-trivia">Bible Trivia</a></b> (2 or more)<br>Ten self-paced questions from the Christmas, Family, Funny Bible Facts or Kids deck. The Kids deck has three choices and a read-aloud button.</td>
 <td width="50%" valign="top"><img src="docs/images/lobby.jpg" alt="The lobby with a QR code on the TV, and the list of games on the admin's phone"><br><b>The lobby</b><br>Scan the code to join. The scores and the next game live here.</td>
 </tr>
 </table>
@@ -71,11 +83,13 @@ Host it and no computer has to stay on. Any host that runs Node and allows WebSo
 
 | Variable | What it does |
 |---|---|
-| `PUBLIC_URL` | The address phones use, such as `https://party.example.com`. Railway fills this in for you. |
-| `HOST_KEY` | The password for the big screen. Without it, the server makes a new one each time it starts and prints it in the log. |
+| `PUBLIC_URL` | The address phones use, such as `https://party.example.com`. Railway and Render fill this in for you. |
+| `HOST_KEY` | The password for the big screen. Set a stable private value in the hosting dashboard. If omitted, the fallback TV link changes on restart. |
 | `PORT` | The port to listen on. The default is 4477. |
 
-Phones use the plain address. The big screen uses the same address plus `/host?key=` and your `HOST_KEY`.
+Phones use the plain address. For the private TV link, append `/tv#key=` and the URL-encoded `HOST_KEY`. Keep that link with the host and share only the phone link with guests. Older `/host?key=` links still work.
+
+On Render, use one Node web service, `npm ci --omit=dev` as the build command and `node server.js` as the start command. Render supplies the public address. Set `HOST_KEY` privately. Deploy updates between parties because this version keeps scores and drawings in memory.
 
 Each server holds one party with 24 seats, and anyone who has the address can join. Share it with your guests, not with the internet. Keep it at one replica, because the party lives in that server's memory.
 
@@ -85,6 +99,18 @@ On Railway, name the service `party`, set `HOST_KEY`, link this folder to the pr
 
 Edit [`content.js`](content.js) and restart. It holds the secret words, Wordle answers, charades, drawing prompts and trivia questions.
 
+Edit [`who-knows-the-joes.js`](who-knows-the-joes.js) for the family game. Keep a unique ID, one `{name}` in the question and four choices per card. The featured player decides the answer each time.
+
+### Bible question sources
+
+The four Bible Trivia decks have 350 questions. The Christmas collection in [content.js](content.js) has 150, [Family](bible-family.js) has 100, [Funny Bible Facts](bible-fun.js) has 40 and [Kids](bible-kids.js) has 60. The first answer in each card is correct. Phones shuffle the options. [Bible Clue Race](bible-clues.js) has 64 mysteries and 192 clues. Each hint has its own reference.
+
+The [World English Bible](https://ebible.org/engwebp/) is the source for checking passages. The game uses paraphrases and Bible references, and the funny wrong options are invented. No network lookup is needed to play. To check verse ranges or review the text alongside the cards, extract the text file from the [verse-per-line edition](https://ebible.org/Scriptures/engwebp_vpl.zip) and run the optional check below.
+
+```sh
+node test/check-scripture.mjs /path/to/engwebp_vpl.txt --review
+```
+
 ## How it works
 
 The server is plain Node with one WebSocket library, and there is no build step. The screens use Preact. The art is drawn as knit stitches on a canvas and the sounds are synthesised, so the game loads no image or audio files.
@@ -93,7 +119,12 @@ The server is plain Node with one WebSocket library, and there is no build step.
 |---|---|
 | `server.js` | Pages, sockets, QR codes and the public link |
 | `game.js` | The party itself: players, scores, admin, and the slower games |
+| `joes.js`, `public/joes.js`, `public/joes.css` | Family questions, scoring, TV reveals and phone controls |
+| `present.js`, `public/present-*` | One More Present rules, TV, phones and sound |
 | `snow.js`, `duel.js`, `tug.js`, `slice.js`, `flick.js` | One fast game each |
+| `whispers.js`, `whispers-prompts.js`, `public/whispers-*` | Story rotation, drawing, replay, votes and memory export |
+| `rescue.js`, `public/rescue-*` | Santa’s missions, controls, squads and sleigh |
+| `bible-games.js`, `public/bible.js`, `public/modes.js` | Scripture decks, hint race, kids read-aloud and mode selection |
 | `public/host.js` | The big screen |
 | `public/play.js` | The phones |
 | `public/flight.js` | Motion and scoring that the server and both screens share |
@@ -105,7 +136,7 @@ npm test        # rules and scoring
 npm run e2e     # plays every game in real browsers, and needs Google Chrome
 ```
 
-The browser checks save screenshots to `.artifacts/`. To run only some of them, name them: `sh test/all.sh "e2e flick" "crowd flick"`.
+The browser checks save screenshots to `.artifacts/`. Run `sh test/all.sh whispers-browser rescue-browser bible-browser "crowd clues"` for the new games. Set `E2E_JOBS=1` to run one test server at a time. To run only some of them, name them: `sh test/all.sh "e2e flick" "crowd flick"`.
 
 ## Credits
 

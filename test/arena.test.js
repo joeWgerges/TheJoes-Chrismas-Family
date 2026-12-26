@@ -229,3 +229,12 @@ test('tug: idle teams and people leaving still reach an ending', () => {
   assert.equal(party.scene.phase, 'results');
   assert.ok(guests.length === 4);
 });
+
+test('snow: late phone events after the final round leave the results intact', () => {
+  const [p] = crowd(2);
+  party.go({ type: 'snow', phase: 'results', ranking: [] });
+  party.act(p.id, { t: 'move', x: 1, y: 0 });
+  party.act(p.id, { t: 'fire', on: true });
+  assert.equal(party.scene.phase, 'results');
+  assert.equal(p.score, 0);
+});
