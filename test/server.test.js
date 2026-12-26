@@ -83,9 +83,9 @@ test('private TV link authenticates without a key in the WebSocket URL and keeps
 test('the TV handshake requires the right key before sending a view', async () => {
   const tv = await open('?role=tv');
   const received = [];
-  tv.on('message', data => received.push(data));
+  tv.on('message', data => received.push(JSON.parse(data)));
   const closed = new Promise((ok) => tv.once('close', ok));
   tv.send(JSON.stringify({ t: 'openTV', key: 'not-the-key' }));
   assert.equal(await closed, 4003);
-  assert.deepEqual(received, []);
+  assert.deepEqual(received, [{ t: 'denied' }]);
 });

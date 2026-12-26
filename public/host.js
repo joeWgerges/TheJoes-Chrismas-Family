@@ -342,11 +342,12 @@ function App() {
   useEffect(() => {
     let count = 0;
     const key = new URLSearchParams(location.hash.slice(1)).get('key') || new URLSearchParams(location.search).get('key');
-    net = connect(key ? '/ws?role=tv' : '/ws?role=host', {
-      onOpen: () => { if (key) net.send({ t: 'openTV', key }); },
+    net = connect('/ws?role=tv', {
+      onOpen: () => net.send({ t: 'openTV', key }),
       onStatus: setOnline,
       onDenied: () => setDenied(true),
       onMessage: (msg) => {
+        if (msg.t === 'denied') { setDenied(true); net.stop(); return; }
         if (msg.t === 'tick') live.tick(msg);
         if (msg.t === 'race') paintRace(msg.progress);
         if (msg.t !== 'view') return;

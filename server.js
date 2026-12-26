@@ -169,7 +169,12 @@ wss.on('connection', (ws, req) => {
     if (!msg || typeof msg !== 'object') return;
     try {
       if (screen && !ws.isHost) {
-        if (msg.t !== 'openTV' || msg.key !== HOST_KEY) return ws.close(4003, 'Not allowed');
+        if (msg.t !== 'openTV' || (!local && msg.key !== HOST_KEY)) {
+          // A proxy can discard the WebSocket close code. Let the client
+          // show the private-screen message even when that happens.
+          send(ws, { t: 'denied' });
+          return ws.close(4003, 'Not allowed');
+        }
         ws.isHost = true;
         return pushView(ws);
       }
