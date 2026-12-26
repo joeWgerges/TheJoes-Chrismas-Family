@@ -7,7 +7,8 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import qrcode from 'qrcode-generator';
-import { Party } from './game.js';
+import { Party, MAX_PLAYERS } from './game.js';
+import { connectStore, trackScores, scoreCodec } from './score-store.js';
 import { toSvg } from './public/ink.js';
 
 const PORT = Number(process.env.PORT) || 4477;
@@ -70,6 +71,11 @@ const linkView = () => ({ online: qr(links.online), wifi: qr(links.wifi), tunnel
 // ---- sockets ----
 
 const sockets = new Set();
+const SCORE_KEY = 'joes:party:v1';
+if (process.env.SCORE_STORE_URL && !process.env.SCORE_STORE_SECRET) throw Error('Configure a private SCORE_STORE_SECRET to enable score recovery.');
+const store = await connectStore(process.env.SCORE_STORE_URL);
+const codec = store && scoreCodec(process.env.SCORE_STORE_SECRET, SCORE_KEY);
+let scores;
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 
 let queued = false;
@@ -78,12 +84,16 @@ function broadcast() {
   queued = true;
   setImmediate(() => {
     queued = false;
+    scores?.changed();
     for (const ws of sockets) pushView(ws);
   });
 }
 function pushView(ws) {
-  if (ws.isHost) send(ws, { t: 'view', view: { ...party.view('host'), links: linkView() } });
-  else if (ws.playerId) send(ws, { t: 'view', view: party.view(ws.playerId) });
+  if (ws.isHost) {
+    const backup = scores?.value && scores.value !== ws.lastBackup ? scores.value : undefined;
+    if (backup) ws.lastBackup = backup;
+    send(ws, { t: 'view', view: { ...party.view('host'), links: linkView(), saveStatus: scores?.status }, backup });
+  } else if (ws.playerId) send(ws, { t: 'view', view: party.view(ws.playerId) });
 }
 
 const party = new Party({
@@ -93,9 +103,43 @@ const party = new Party({
   onRace: (progress) => { for (const ws of sockets) if (ws.isHost || ws.playerId) send(ws, { t: 'race', progress }); },
 });
 
-// publish.mjs leaves the last party here, so an update does not send everyone back to zero.
-if (process.env.PARTY_STATE) {
-  try { party.restore(JSON.parse(process.env.PARTY_STATE)); } catch (err) { console.error('Could not bring the last party back:', err.message); }
+function restoreScores(backup) {
+  const saved = codec.decode(backup);
+  if (!Array.isArray(saved.players) || saved.players.length > MAX_PLAYERS || !Number.isFinite(saved.at)) {
+    throw Error('Invalid saved scoreboard.');
+  }
+  party.restore(saved, { persistent: true });
+}
+
+if (store) {
+  const initial = await store.read(SCORE_KEY);
+  if (initial) restoreScores(initial);
+  scores = trackScores({
+    store, key: SCORE_KEY, initial, encode: codec.encode,
+    getState() {
+      const { at, ...state } = party.snapshot();
+      return state;
+    },
+    onStatus(status) {
+      if (status !== 'saving') for (const ws of sockets) if (ws.isHost) pushView(ws);
+    },
+  });
+  console.log('Score storage connected.');
+} else if (process.env.PARTY_STATE) {
+  // A one-off import from publish.mjs for installations without a score store.
+  try { party.restore(JSON.parse(process.env.PARTY_STATE)); } catch { console.error('Could not restore the deployment snapshot.'); }
+}
+
+// The free cache is independent of the web service but can itself restart.
+// Only an authenticated TV can supply a server-sealed copy to an empty store.
+// A saved reset (even with zero players) always wins over an older TV.
+function recoverFromTV(backup) {
+  if (!backup || !scores || scores.value || party.players.size || party.scene.type !== 'lobby') return;
+  try {
+    restoreScores(backup);
+    scores.changed();
+    broadcast();
+  } catch { console.warn('Ignored an invalid TV backup.'); }
 }
 
 function attach(ws, player) {
@@ -165,6 +209,7 @@ wss.on('connection', (ws, req) => {
   ws.on('error', () => {});
   ws.on('message', (data) => {
     let msg;
+    if (stopping) return;
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     try {
@@ -176,8 +221,10 @@ wss.on('connection', (ws, req) => {
           return ws.close(4003, 'Not allowed');
         }
         ws.isHost = true;
+        recoverFromTV(msg.backup);
         return pushView(ws);
       }
+      if (msg.t === 'sync' && (ws.isHost || ws.playerId)) return send(ws, { t: 'sync', now: Date.now() });
       if (ws.isHost) onHostMessage(ws, msg);
       else onPlayerMessage(ws, msg);
     } catch (err) { console.error('Ignored a bad message:', err.message); } // one odd message must not end the party
@@ -269,9 +316,16 @@ async function checkLink() {
 }
 if (useTunnel) setInterval(checkLink, LINK_CHECK_MS);
 
-function stop() {
+async function stop() {
+  if (stopping) return;
   stopping = true;
+  setTimeout(() => process.exit(1), 8000).unref();
+  server.close();
   tunnel?.kill();
+  party.dispose();
+  if (scores?.value || party.players.size) scores?.changed();
+  await scores?.stop();
+  store?.close();
   process.exit(0);
 }
 process.on('SIGINT', stop);

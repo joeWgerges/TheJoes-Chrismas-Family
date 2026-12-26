@@ -63,6 +63,8 @@ button:disabled { cursor: default; opacity: .55; }
 .spin { width: 5em; animation: spin 6s linear infinite; }
 .guests { overflow: hidden; display: flex; flex-direction: column; }
 .guests-top { display: flex; justify-content: space-between; align-items: start; }
+.save-status { font: 600 .68em Body, sans-serif; color: var(--pine); margin-left: auto; margin-right: .9em; padding-top: .2em; white-space: nowrap; }
+.save-status.retrying, .save-status.conflict { color: #8E1F2F; }
 .host .crown { font-size: .85em; padding: .5em 1em; }
 .guests ul { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: .55em 1.4em; font-size: 1.25em; }
 .guests ul.many { grid-template-columns: repeat(4, minmax(0, 1fr)); font-size: .76em; gap: .4em .7em; }

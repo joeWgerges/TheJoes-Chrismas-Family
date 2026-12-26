@@ -43,7 +43,10 @@ export const CHARADES = [
 
 // Sketch-Off: everyone draws the same one.
 export const FIRST_SKETCHES = [
-  'Valia\'s yummy food', 'Angry Gracie', 'Queena swimming', 'Fady\'s VW car',
+  'A giraffe trying to hide behind a tiny tree',
+  'A banana slipping on a banana peel',
+  'A dog walking a human on a leash',
+  'A shark brushing its teeth',
 ];
 
 export const SKETCHES = [

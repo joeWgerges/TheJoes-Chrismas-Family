@@ -71,38 +71,98 @@ export const RULES = {
 
 /** A socket that keeps coming back, because phones lock and Wi-Fi drops. */
 export function connect(path, { onOpen, onMessage, onDenied, onStatus = () => {} }) {
+  const SYNC_MS = 3 * 60_000;
+  const SYNC_WAIT_MS = 30_000;
   let ws;
   let retry = 0;
   let stopped = false;
   let timer;
+  let syncTimer;
+  let syncDeadline;
+  let joined = false;
+  let lastSync = -Infinity;
   let held = null; // a Join tapped before the connection was ready
+  const clearSync = () => {
+    clearTimeout(syncTimer);
+    clearTimeout(syncDeadline);
+    syncDeadline = null;
+  };
+  const sync = () => {
+    if (stopped || !joined || ws.readyState !== 1 || syncDeadline !== null) return;
+    const socket = ws;
+    lastSync = Date.now();
+    socket.send(JSON.stringify({ t: 'sync' }));
+    // A socket can appear open after Wi-Fi has disappeared. Reconnect if the
+    // server cannot answer, so a returning phone gets a fresh view and clock.
+    syncDeadline = setTimeout(() => {
+      syncDeadline = null;
+      if (socket === ws && !stopped) socket.close();
+    }, SYNC_WAIT_MS);
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(sync, SYNC_MS);
+  };
   const open = () => {
     clearTimeout(timer);
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`);
-    ws.onopen = () => {
+    clearSync();
+    joined = false;
+    lastSync = -Infinity;
+    const socket = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`);
+    socket.onopen = () => {
+      if (socket !== ws || stopped) return;
       retry = 0;
       onStatus(true);
       onOpen?.();
-      if (held) ws.send(JSON.stringify(held));
+      if (held) socket.send(JSON.stringify(held));
       held = null;
     };
-    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-    ws.onclose = (e) => {
-      if (e.code === 4003) { stopped = true; return onDenied?.(); }
+    socket.onmessage = (e) => {
+      if (socket !== ws || stopped) return;
+      const msg = JSON.parse(e.data);
+      if (msg.t === 'sync') {
+        if (joined && Number.isFinite(msg.now)) {
+          clearTimeout(syncDeadline);
+          syncDeadline = null;
+          syncClock(msg.now);
+        }
+        return;
+      }
+      // Only a signed-in TV or player receives a view. An unused join page
+      // therefore does not keep an empty party awake.
+      if (msg.t === 'view' && !joined) { joined = true; sync(); }
+      if (msg.t === 'bye' || msg.t === 'replaced' || msg.t === 'denied') { joined = false; clearSync(); }
+      onMessage(msg);
+    };
+    socket.onclose = (e) => {
+      if (socket !== ws) return;
+      joined = false;
+      clearSync();
+      if (e.code === 4003) { stop(); return onDenied?.(); }
       onStatus(false);
       if (!stopped) timer = setTimeout(open, Math.min(4000, 300 * 2 ** retry++));
     };
   };
-  open();
-  document.addEventListener('visibilitychange', () => {
+  const onVisible = () => {
     if (!document.hidden && !stopped && ws.readyState > 1) { retry = 0; open(); }
-  });
+    else if (!document.hidden && Date.now() - lastSync >= SYNC_MS) sync();
+  };
+  const stop = () => {
+    stopped = true;
+    joined = false;
+    held = null;
+    clearTimeout(timer);
+    clearSync();
+    document.removeEventListener('visibilitychange', onVisible);
+    ws.close();
+  };
+  open();
+  document.addEventListener('visibilitychange', onVisible);
   return {
     send: (msg) => {
+      if (stopped) return;
       if (ws.readyState === 1) ws.send(JSON.stringify(msg));
       else if (msg.t === 'join') held = msg; // anything else could land in the wrong round if it arrived late
     },
-    stop: () => { stopped = true; ws.close(); },
+    stop,
   };
 }
 

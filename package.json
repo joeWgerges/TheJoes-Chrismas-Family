@@ -11,6 +11,7 @@
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
     "@fontsource/bowlby-one": "^5.3.1",
+    "@redis/client": "^6.4.0",
     "htm": "^3.1.1",
     "qrcode-generator": "^2.0.4",
     "ws": "^8.23.4"

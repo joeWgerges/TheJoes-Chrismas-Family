@@ -16,6 +16,27 @@ dressPage();
 let paintRace = () => {};
 let net;
 
+let tvAuthenticated = false;
+let tvWakeLock;
+let requestingWake = false;
+async function keepTVAwake() {
+  if (!tvAuthenticated || document.hidden || requestingWake || tvWakeLock?.released === false || !navigator.wakeLock?.request) return;
+  requestingWake = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!tvAuthenticated) { await lock.release(); return; }
+    tvWakeLock = lock;
+    lock.addEventListener('release', () => { if (tvWakeLock === lock) tvWakeLock = null; });
+  } catch { /* unsupported or denied by the TV browser */ }
+  finally { requestingWake = false; }
+}
+function setTVActive(active) {
+  const becameActive = active && !tvAuthenticated;
+  tvAuthenticated = active;
+  if (becameActive) keepTVAwake();
+  else if (!active) { tvWakeLock?.release().catch(() => {}); tvWakeLock = null; }
+}
+
 function Controls({ view }) {
   if (!view.controls.length) return null;
   return html`<footer class="controls">
@@ -37,6 +58,8 @@ function JoinCode({ links }) {
 }
 
 const remembered = {
+  get backup() { try { return localStorage.getItem('joes-score-backup-v1'); } catch { return null; } },
+  set backup(value) { try { localStorage.setItem('joes-score-backup-v1', value); } catch { /* browser storage unavailable */ } },
   get name() { try { return JSON.parse(localStorage.getItem('sweater-admin')) ?? undefined; } catch { return undefined; } },
   set name(v) { try { typeof v === 'string' ? localStorage.setItem('sweater-admin', JSON.stringify(v)) : localStorage.removeItem('sweater-admin'); } catch { /* private window */ } },
 };
@@ -68,6 +91,7 @@ function Lobby({ view }) {
     <${JoinCode} links=${view.links} />
     <section class="patch guests">
       <div class="guests-top"><h2>${players.length ? (scored ? 'Scores' : `${players.length} at the party`) : 'Waiting for the first guest'}</h2>
+        ${players.length > 0 && view.saveStatus && html`<span class=${`save-status ${view.saveStatus}`} role="status">${view.saveStatus === 'saved' ? 'Scores saved' : view.saveStatus === 'saving' ? 'Saving scores…' : view.saveStatus === 'conflict' ? 'Reopen this TV to save' : 'Retrying score save…'}</span>`}
         ${scored && html`<button class="primary crown" onClick=${() => net.send({ t: 'control', do: 'finale', sceneId: view.sceneId })}>Crown the winner</button>`}</div>
       ${players.length > 0 && html`<ul class=${players.length > 12 ? 'many' : ''}>${players.map((p) => html`<li key=${p.id} class=${p.connected ? '' : 'away'}>
         <${Person} p=${p} />
@@ -343,31 +367,42 @@ function App() {
     let count = 0;
     const key = new URLSearchParams(location.hash.slice(1)).get('key') || new URLSearchParams(location.search).get('key');
     net = connect('/ws?role=tv', {
-      onOpen: () => net.send({ t: 'openTV', key }),
+      onOpen: () => net.send({ t: 'openTV', key, backup: remembered.backup }),
       onStatus: setOnline,
-      onDenied: () => setDenied(true),
+      onDenied: () => { setTVActive(false); setDenied(true); },
       onMessage: (msg) => {
-        if (msg.t === 'denied') { setDenied(true); net.stop(); return; }
+        if (msg.t === 'denied') { setTVActive(false); setDenied(true); net.stop(); return; }
         if (msg.t === 'tick') live.tick(msg);
         if (msg.t === 'race') paintRace(msg.progress);
         if (msg.t !== 'view') return;
+        setTVActive(true);
+        if (msg.backup) remembered.backup = msg.backup;
         keepFresh(msg.view.version);
         syncClock(msg.view.now);
-        if (!('admin' in msg.view) && remembered.name) net.send({ t: 'admin', name: remembered.name }); // the server started fresh
+        if (!('admin' in msg.view) && !msg.view.saveStatus && remembered.name) net.send({ t: 'admin', name: remembered.name }); // the server started fresh
         if (msg.view.players.length > count) sfx.join();
         count = msg.view.players.length;
         setView(msg.view);
       },
     });
-    const unlock = () => unlockSound().then(() => setSound(soundOn()));
+    const unlock = () => { keepTVAwake(); unlockSound().then(() => setSound(soundOn())); };
     addEventListener('pointerdown', unlock);
-    addEventListener('keydown', (e) => {
+    const onKey = (e) => {
       unlock();
       const v = latest.current;
       if (e.code !== 'Space' || e.repeat || !v?.controls.length || v.controls[0].quiet || e.target.closest?.('button')) return;
       e.preventDefault();
       net.send({ t: 'control', do: v.controls[0].do, sceneId: v.sceneId });
-    });
+    };
+    addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', keepTVAwake);
+    return () => {
+      removeEventListener('pointerdown', unlock);
+      removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', keepTVAwake);
+      net?.stop();
+      setTVActive(false);
+    };
   }, []);
   if (denied) return html`<main class="loading"><h1>Private screen</h1><p>Open the big screen with its full link, the one that ends in a key.</p></main>`;
   if (!view) return html`<main class="loading"><h1>The Joes Christmas - Teta Sweeter PARTY</h1></main>`;

@@ -177,8 +177,9 @@ export class Party {
     return { at: Date.now(), admin: this.admin, captainId: this.captainId, players };
   }
 
-  restore({ at, admin, captainId, players }) {
-    if (!(Date.now() - at < KEEP_MS) || !Array.isArray(players)) return; // last week's party is over
+  restore({ at, admin, captainId, players }, { persistent = false } = {}) {
+    // Limit legacy one-off deployment imports, never a saved scoreboard.
+    if ((!persistent && !(Date.now() - at < KEEP_MS)) || !Array.isArray(players)) return;
     for (const p of players.slice(0, MAX_PLAYERS)) {
       this.players.set(p.id, { ...p, token: p.token ?? randomUUID(), score: Number(p.score) || 0, connected: false, stats: { ...freshStats(), ...p.stats } });
     }

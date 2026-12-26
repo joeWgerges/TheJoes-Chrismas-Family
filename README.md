@@ -86,12 +86,24 @@ Host it and no computer has to stay on. Any host that runs Node and allows WebSo
 | `PUBLIC_URL` | The address phones use, such as `https://party.example.com`. Railway and Render fill this in for you. |
 | `HOST_KEY` | The password for the big screen. Set a stable private value in the hosting dashboard. If omitted, the fallback TV link changes on restart. |
 | `PORT` | The port to listen on. The default is 4477. |
+| `SCORE_STORE_URL` | Optional private Redis or Valkey address. The hosted party uses a separate Render Key Value instance in the same region. |
+| `SCORE_STORE_SECRET` | Stable, randomly generated secret used only by the server to encrypt scores. Required when using the store. Keep this value separate from the TV invitation. |
 
 Phones use the plain address. For the private TV link, append `/tv#key=` and the URL-encoded `HOST_KEY`. Keep that link with the host and share only the phone link with guests. Older `/host?key=` links still work.
 
-On Render, use one Node web service, `npm ci --omit=dev` as the build command and `node server.js` as the start command. Render supplies the public address. Set `HOST_KEY` privately. Deploy updates between parties because this version keeps scores and drawings in memory.
+On Render, use one Node web service, `npm ci --omit=dev` as the build command and `node server.js` as the start command. Render supplies the public address. Set `HOST_KEY` privately. For score recovery, configure the two score variables above before the first game. Keep external cache connections disabled. Deploy between games so a round is never interrupted.
 
-Each server holds one party with 24 seats, and anyone who has the address can join. Share it with your guests, not with the internet. Keep it at one replica, because the party lives in that server's memory.
+Each server holds one party with 24 seats, and anyone who has the address can join. Share it only with guests. Keep one replica for live rounds and timers.
+
+### Breaks and saved scores
+
+The signed-in TV and joined phones synchronize their clocks with the server every three minutes. The TV requests a screen wake lock where supported. Close these pages when you finish playing to conserve [Render's free hours](https://render.com/docs/free). Without participants, the web service can sleep after 15 minutes. Its first load may take about a minute.
+
+With the score store enabled, the TV says **Scores saved** once the store has acknowledged a save. Players, scores, statistics and admin choice return to the lobby on a server restart. No idle timeout clears this scoreboard. Only completed scoring events count. Drawings, answers and live round timers stay in the current process.
+
+The free cache can also restart and lose its contents. The TV keeps a second encrypted copy in its browser. Open the private link in the same TV browser first if the cache ever loses data. The server accepts an intact TV copy only when the scoreboard is missing and the room is empty. A saved reset or removal takes priority over an old TV copy. Keep the same storage secret across deploys. Clearing browser data removes the fallback copy.
+
+After a party, use **Crown the winner** and **Reset scores** to start over. Remove players from the TV if you also want to free their seats.
 
 On Railway, name the service `party`, set `HOST_KEY`, link this folder to the project, and publish with `npm run deploy`. It waits for the lobby so it does not interrupt a game, then carries the players, scores and admin over. If a game is still going after 90 seconds, it publishes nothing. Plain `railway up` works too, but brings back whatever party was saved last, up to 12 hours old.
 
@@ -118,7 +130,8 @@ The server is plain Node with one WebSocket library, and there is no build step.
 | File | What is in it |
 |---|---|
 | `server.js` | Pages, sockets, QR codes and the public link |
-| `game.js` | The party itself: players, scores, admin, and the slower games |
+| `game.js` | The party itself, including players, scores, admin, and the slower games |
+| `score-store.js` | Encrypted score snapshots with ordered writes, retries and recovery |
 | `joes.js`, `public/joes.js`, `public/joes.css` | Family questions, scoring, TV reveals and phone controls |
 | `present.js`, `public/present-*` | One More Present rules, TV, phones and sound |
 | `snow.js`, `duel.js`, `tug.js`, `slice.js`, `flick.js` | One fast game each |
@@ -141,3 +154,7 @@ The browser checks save screenshots to `.artifacts/`. Run `sh test/all.sh whispe
 ## Credits
 
 `words5.txt` is the list of guesses Wordle Race accepts. It comes from the MIT-licensed `an-array-of-english-words` package. The fonts are Bowlby One and Familjen Grotesk, both under the SIL Open Font License. The tune is Jingle Bells, from 1857.
+
+### Testing recovery
+
+Run `npm test` with Node 24. To exercise a real crash, restart, empty cache and TV recovery, set `VALKEY_SERVER` to an absolute path to a local Valkey server executable. The integration test starts its own temporary server on loopback and never contacts the hosted store.

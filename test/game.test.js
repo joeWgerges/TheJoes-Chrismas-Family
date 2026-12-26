@@ -420,7 +420,12 @@ test('sketch: custom prompts come first in order across the four rounds', () => 
     mock.timers.tick(90_000);
     if (r < 4) press('next');
   }
-  assert.deepEqual(seen, ['Valia\'s yummy food', 'Angry Gracie', 'Queena swimming', 'Fady\'s VW car']);
+  assert.deepEqual(seen, [
+    'A giraffe trying to hide behind a tiny tree',
+    'A banana slipping on a banana peel',
+    'A dog walking a human on a leash',
+    'A shark brushing its teeth',
+  ]);
 });
 
 test('sketch: someone who arrives late can still vote', () => {

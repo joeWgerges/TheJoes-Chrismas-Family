@@ -4,6 +4,12 @@ Welcome Fady, We love you. Let's play together! No Fights Gracie and Queena Huh?
 
 ---
 
+## Playing online
+
+Open your private TV invitation, then have everyone scan its QR code or use the [phone link](https://thejoes-christmas.onrender.com/). You can leave the TV page open during a break. Look for **Scores saved** in the lobby before closing it. The game server may sleep after everyone leaves, so give the first page a moment to load when you come back.
+
+Use the same TV browser for the extra backup and let each person rejoin on their own phone. A restart returns everyone to the lobby. Finish a round and download any Christmas Whispers stories you want to keep before leaving. To start over, use **Crown the winner** and **Reset scores**.
+
 ## 1. Start the Game on Your Mac
 
 - **Easiest:** Double-click **`Start Party.command`** in this folder.
