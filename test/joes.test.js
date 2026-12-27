@@ -45,10 +45,10 @@ function playToEnd(guests, option = 0) {
   return rounds;
 }
 
-test('joes content has 80 unique questions, four choices each, and excludes the removed question', () => {
-  assert.equal(WHO_KNOWS_THE_JOES.length, 80);
-  assert.equal(new Set(WHO_KNOWS_THE_JOES.map((q) => q.id)).size, 80);
-  assert.equal(new Set(WHO_KNOWS_THE_JOES.map((q) => q.q)).size, 80);
+test('joes content has 180 unique questions, four choices each, and excludes the removed question', () => {
+  assert.equal(WHO_KNOWS_THE_JOES.length, 180);
+  assert.equal(new Set(WHO_KNOWS_THE_JOES.map((q) => q.id)).size, 180);
+  assert.equal(new Set(WHO_KNOWS_THE_JOES.map((q) => q.q)).size, 180);
   for (const { q, choices } of WHO_KNOWS_THE_JOES) {
     assert.equal(q.split('{name}').length, 2);
     assert.equal(choices.length, 4);
@@ -379,11 +379,11 @@ test('joes honors a locked featured answer if the player disconnects before reve
   assert.ok(guests.filter((p) => p.id !== featured).every((p) => p.score === 100));
 });
 
-test('joes deals all 80 cards before repeating and keeps the party finale award', () => {
-  const guests = crowd(4);
+test('joes deals all 180 cards before repeating and keeps the party finale award', () => {
+  const guests = crowd(5);
   start();
   const seen = new Set();
-  for (let game = 0; game < 10; game++) {
+  for (let game = 0; game < 18; game++) {
     while (view().phase !== 'results') {
       const question = view().question.replace(party.players.get(view().featured).name, '{name}');
       assert.ok(!seen.has(question), 'question repeats only after the full bank is used');
@@ -392,9 +392,9 @@ test('joes deals all 80 cards before repeating and keeps the party finale award'
       reveal();
       press('next');
     }
-    if (game < 9) press('again');
+    if (game < 17) press('again');
   }
-  assert.equal(seen.size, 80);
+  assert.equal(seen.size, 180);
   press('end');
   press('finale');
   assert.equal(view().type, 'finale');

@@ -27,7 +27,7 @@ Choose from 16 games. The admin can pick a mode on the TV or phone before pressi
 
 **One More Present** (2–24 players) starts everyone with 100 points per round. Keep them or risk them on the next present. Everyone who takes the risk shares the surprise. Once you’re safe, you can send reactions to the TV. [How to play](HOW_TO_RUN.md#one-more-present)
 
-**Who Knows the Joes?** (2–24 players) gives each person two turns in the spotlight. Pick a secret answer on your phone while the family guesses. The TV reads the question and choices aloud with sound enabled, then reveals everyone’s picks after a countdown. [How to play](HOW_TO_RUN.md#who-knows-the-joes) · [Browse the 80 questions](docs/who-knows-the-joes.md)
+**Who Knows the Joes?** (2–24 players) gives each person two turns in the spotlight. Pick a secret answer on your phone while the family guesses. The TV reads the question and choices aloud with sound enabled, then reveals everyone’s picks after a countdown. [How to play](HOW_TO_RUN.md#who-knows-the-joes) · [Browse the 180 questions](docs/who-knows-the-joes.md)
 
 <table>
 <tr>
