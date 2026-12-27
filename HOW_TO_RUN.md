@@ -122,3 +122,39 @@ Choose **People & Places**, **People** or **Places**. A mixed game has three peo
 - A new hint appears every eight seconds, up to three hints. Each player gets one guess per mystery. Wait for more information or take a chance on an early answer.
 - The first correct guess earns 300 points, second earns 200, third earns 150, and every other correct guess earns 100. Add 50 points for answering correctly on the first hint or 25 on the second. Wrong answers earn zero.
 - Once everyone has guessed or time runs out, the TV shows the answer, Bible references and who guessed correctly first. The admin advances to the next mystery. The highest total after six mysteries wins.
+
+---
+
+## Deploying to Samia’s Party (`samiasparty.com`)
+
+The hosted **Samia’s Party** site (`https://samiasparty.com`) runs from a separate repo and deploys its frontend on **Vercel** and its WebSocket game server on **Render**:
+
+| Part | Location / Service |
+| --- | --- |
+| Local private repo | `/Users/JoeG/Documents/Samias-Party` (`joeWgerges/samiasparty`) |
+| Local public server release repo | `/Users/JoeG/Documents/TheJoes-Chrismas-Family/.artifacts/samia-public` (`joeWgerges/samias-party`) |
+| Render WebSocket backend | `srv-dcndbujtqb8s73cnovrg` → `https://samias-party-server.onrender.com` |
+| Vercel frontend | Scope `joe-d1da`, project `samias-party` (`prj_cFpbqzSTa4f2CrA1mxG22fSnR0p4`) → `https://samiasparty.com` |
+| Vercel CLI config directory | `~/Library/Application Support/Samias-Party/vercel-release` |
+
+### Quick deploy checklist
+1. **Sync & test in `/Users/JoeG/Documents/Samias-Party`** (Node 24):
+   ```sh
+   export PATH="$HOME/.nvm/versions/node/v24.22.1/bin:$PATH"
+   cd /Users/JoeG/Documents/Samias-Party && npm test
+   ```
+2. **Commit & push private repo**, then copy updated runtime files to `.artifacts/samia-public`, commit with `[skip render]`, and push to `origin/main`.
+3. **Deploy Render backend** (check `connected == 0` first so no active game is interrupted):
+   ```sh
+   curl -fsSL https://samias-party-server.onrender.com/health
+   render deploys create srv-dcndbujtqb8s73cnovrg --wait --output json --confirm
+   ```
+   *(Server-only content changes like `who-knows-the-joes.js`, `content.js`, `bible-*.js`, or `whispers-prompts.js` go live on `samiasparty.com` as soon as Render is live—no Vercel rebuild needed.)*
+4. **Deploy Vercel frontend** (only needed when `public/` or frontend build files change):
+   Stage `public/`, `scripts/build-vercel.mjs`, `package.json`, `package-lock.json`, `vercel.json`, and `.vercel/project.json` in a clean temp folder, then run:
+   ```sh
+   VC="$HOME/Library/Application Support/Samias-Party/vercel-release"
+   vercel deploy --prod --skip-domain --yes --scope joe-d1da --global-config "$VC" --non-interactive
+   vercel promote <deployment-id> --scope joe-d1da --global-config "$VC" --non-interactive
+   ```
+   See `/Users/JoeG/Documents/Samias-Party/docs/DEPLOYMENT.md` for the full release & verification guide.
