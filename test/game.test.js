@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Party, RACE_GOAL, mark } from '../game.js';
-import { WORDLE_WORDS, CHARADES, TRIVIA } from '../content.js';
+import { WORDLE_WORDS, CHARADES, FIRST_SKETCHES, SKETCHES, TRIVIA } from '../content.js';
 import { toSvg, addInk } from '../public/ink.js';
 
 let party;
@@ -421,11 +421,14 @@ test('sketch: custom prompts come first in order across the four rounds', () => 
     if (r < 4) press('next');
   }
   assert.deepEqual(seen, [
-    'A giraffe trying to hide behind a tiny tree',
-    'A banana slipping on a banana peel',
-    'A dog walking a human on a leash',
-    'A shark brushing its teeth',
+    'A T-Rex trying to make its bed',
+    'A penguin slipping on a puddle of melted ice cream',
+    'A cat driving a tiny sports car',
+    'A potato lifting giant weights at the gym',
   ]);
+  const all = [...FIRST_SKETCHES, ...SKETCHES];
+  assert.equal(all.length, 165);
+  assert.equal(new Set(all).size, 165);
 });
 
 test('sketch: someone who arrives late can still vote', () => {
