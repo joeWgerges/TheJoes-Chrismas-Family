@@ -30,6 +30,7 @@ addFile('/tv', './public/host.html');
 addFile('/vendor/preact.js', './node_modules/htm/preact/standalone.module.js');
 addFile('/vendor/display.woff2', './node_modules/@fontsource/bowlby-one/files/bowlby-one-latin-400-normal.woff2');
 addFile('/vendor/body.woff2', './node_modules/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2');
+addFile('/vendor/body-ext.woff2', './node_modules/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-ext-wght-normal.woff2');
 
 const server = createServer((req, res) => {
   let path;

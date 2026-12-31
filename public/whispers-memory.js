@@ -1,6 +1,7 @@
 import { html, useEffect, useRef, useState } from '/vendor/preact.js';
 import { knitCanvas, knitField } from '/knit.js';
 import { PAPER, SHEET, inkStroke } from '/ink.js';
+import { ui } from '/i18n-core.js';
 const nameOf = (players, id) => players.find((p) => p.id === id)?.name ?? 'A family member';
 const cache = new Map();
 async function strokesFor(art) {
@@ -40,7 +41,8 @@ export function AnimatedDrawing({ art, duration = 3000, still = false }) {
     }).catch(() => { if (!stopped) setFailed(true); });
     return () => { stopped=true; cancelAnimationFrame(frame); };
   }, [art,duration,still]);
-  return !art ? html`<div class="whispers-empty-art">No drawing this turn</div>` : still || failed
+  const u = ui();
+  return !art ? html`<div class="whispers-empty-art">${u ? u.whispersNoDrawingTurn : 'No drawing this turn'}</div>` : still || failed
     ? html`<img class="whispers-art" src=${`/art/${encodeURIComponent(art)}.svg`} alt="The family’s drawing" />`
     : html`<canvas class="whispers-art whispers-replay" ref=${canvas} width=${SHEET} height=${SHEET} role="img" aria-label="Drawing replay, revealed stroke by stroke" />`;
 }
@@ -137,7 +139,8 @@ export async function downloadMemory({ story, players = [], date }) {
   return blob;
 }
 export function MemoryButton({story,players,date}) {
+  const u = ui();
   const [status,setStatus]=useState(''),[busy,setBusy]=useState(false);
-  const save=async()=>{setBusy(true);setStatus('');try{await downloadMemory({story,players,date});setStatus('Your family memory is ready.');}catch(error){setStatus(error.message);}finally{setBusy(false);}};
-  return html`<div class="whispers-memory"><button class="secondary" disabled=${busy} onClick=${save}>${busy?'Making your memory…':'Save this story'}</button><small role="status">${status}</small></div>`;
+  const save=async()=>{setBusy(true);setStatus('');try{await downloadMemory({story,players,date});setStatus(u ? u.whispersMemoryReady : 'Your family memory is ready.');}catch(error){setStatus(error.message);}finally{setBusy(false);}};
+  return html`<div class="whispers-memory"><button class="secondary" disabled=${busy} onClick=${save}>${busy?(u ? u.whispersMakingMemory : 'Making your memory…'):(u ? u.whispersSaveStory : 'Save this story')}</button><small role="status">${status}</small></div>`;
 }
